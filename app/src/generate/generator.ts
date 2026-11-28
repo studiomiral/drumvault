@@ -3689,6 +3689,20 @@ const EXTRA_UNDER_DB = 2
 /** What an added lane of a kind needs switched on to play at all (in a track without one). */
 const EXTRA_FORCE: Partial<Record<Role, Rules>> = { stab: { stabs: true, keys: 'stabs' }, disco: { discoIn: true }, bed: { bedIn: true } }
 
+/**
+ * An added lane's name: its kind's name numbered on from the highest of that kind in the track
+ * (Hats, Hats 2 → Hats 3), skipping names taken and the generator's own lane names (Stab 3 stays
+ * the generator's third stab: an added lane must never be taken for one).
+ */
+export function nextLaneName(kind: string, names: string[]): string {
+  const esc = kind.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const re = new RegExp(`^${esc}(?: (\\d+))?$`)
+  let n = Math.max(1, ...names.map((x) => re.exec(x)).filter((m): m is RegExpExecArray => !!m).map((m) => Number(m[1] ?? 1))) + 1
+  const taken = new Set(names)
+  while (taken.has(`${kind} ${n}`) || laneRole(`${kind} ${n}`)) n++
+  return `${kind} ${n}`
+}
+
 /** The role of a generated lane, or of an added one (the kind it is another of). */
 export function laneKind(lane: Pick<Lane, 'name' | 'extra'>): Role | undefined {
   return laneRole(lane.name) ?? (lane.extra as Role | undefined)
@@ -3700,13 +3714,15 @@ export function laneKind(lane: Pick<Lane, 'name' | 'extra'>): Role | undefined {
  * ends, a top loop in the drops, …) over the same structure, key and rules, with samples the
  * track doesn't play yet where there are some, and mixed as that kind is (its level a little
  * under the lanes of the kind already there, its EQ, compressor and sidechain). Everything
- * else stays exactly as it is. First as the track's own rules have it; when that puts nothing
- * there (a track without a build-up), with the kind's own rules drawn anew. Null when nothing comes out.
+ * else stays exactly as it is. The kind's own rules are drawn anew (for chord stabs every stab
+ * rule: rhythm, where they play, turns, …), so each one added is another part, not the same one
+ * with other samples. Named on from the lanes of its kind (Hats, Hats 2 → Hats 3), past any name
+ * the generator gives a lane of its own. Null when nothing comes out.
  */
 export function addLane(all: SampleListItem[], opts: GenerateOptions, g: Generation, role: Role, seed: number, into?: string): Generation | null {
   const base = LANES.find((x) => x.role === role)
   if (!base) return null
-  const own = new Set(LANE_RULES[role] ?? [])
+  const own = new Set(role === 'stab' ? STAB_RULES : LANE_RULES[role] ?? [])
   const track = rulesOf(g)
   const force = EXTRA_FORCE[role] ?? {}
   const family = (r: Role | undefined) => !!r && (LAYER_OF[r] ?? r) === role
@@ -3716,7 +3732,7 @@ export function addLane(all: SampleListItem[], opts: GenerateOptions, g: Generat
   const before = into ? g.project.clips.filter((c) => c.laneId === into) : []
   const bpm = g.project.bpm
   for (let i = 0; i < 24; i++) {
-    const rules = { ...(i < 6 ? track : Object.fromEntries(Object.entries(track).filter(([k]) => !own.has(k)))), ...force }
+    const rules = { ...Object.fromEntries(Object.entries(track).filter(([k]) => !own.has(k))), ...force }
     const r = generate(all, { ...opts, tempo: { min: bpm, max: bpm }, bass: role === 'stab' ? opts.bass : null }, seed + i * 7919, {
       structure: g.sections, arc: g.arc ?? null, key: g.key, picks, rules, avoid: [...used],
     })
@@ -3731,9 +3747,7 @@ export function addLane(all: SampleListItem[], opts: GenerateOptions, g: Generat
       Object.assign(project.lanes.find((l) => l.id === into)!, mix)
       project.clips = project.clips.filter((c) => c.laneId !== into)
     } else {
-      const names = new Set(project.lanes.map((l) => l.name))
-      let name = `Extra ${base.name}`
-      for (let n = 2; names.has(name); n++) name = `Extra ${base.name} ${n}`
+      const name = nextLaneName(base.name, project.lanes.map((l) => l.name))
       const { id: _id, ...made } = structuredClone(rl!)
       const lane: Lane = { ...made, ...mix, id: uid(), name, extra: role, mute: false, solo: false }
       laneId = lane.id

@@ -3,7 +3,7 @@ import { isGenerated } from '../src/generate/bassline'
 import { stringsBars } from '../src/generate/strings'
 import { breakShape } from '../src/generate/character'
 import {
-  addLane, ADDABLE, laneKind, applyMix, arcOf, bodyBars, changeKey, gapOf, gapsAgree, generate, LANES, laneRole, liftBars, newLaneSound, newStringsSound, rerollDisco, rerollStrings, rerollVocal, rerollLane, rerollStabs, setStabRhythm, setTrackRule,
+  addLane, ADDABLE, laneKind, nextLaneName, applyMix, arcOf, bodyBars, changeKey, gapOf, gapsAgree, generate, LANES, laneRole, liftBars, newLaneSound, newStringsSound, rerollDisco, rerollStrings, rerollVocal, rerollLane, rerollStabs, setStabRhythm, setTrackRule,
   transposeTo, type GenerateOptions, type Generation,
 } from '../src/generate/generator'
 import { CHOICES, choicesFor, optionKey } from '../src/generate/choices'
@@ -3079,7 +3079,7 @@ describe('adding a lane to a made track (SCOPE.md §6.6, "Adding a lane")', () =
       expect(added).toHaveLength(1)
       const [lane] = added
       expect(lane.extra).toBe(role)
-      expect(lane.name.startsWith('Extra ')).toBe(true)
+      expect(lane.name).toMatch(new RegExp(`^${LANES.find((x) => x.role === role)!.name} \\d+$`))
       expect(laneKind(lane)).toBe(role)
       expect(laneRole(lane.name)).toBeUndefined()
       const clips = r.project.clips.filter((c) => c.laneId === lane.id)
@@ -3098,14 +3098,40 @@ describe('adding a lane to a made track (SCOPE.md §6.6, "Adding a lane")', () =
     expect(plain).toBeTruthy()
     const r = addLane(LIB, OPTS, plain, 'buildup', 3)!
     expect(r).toBeTruthy()
-    const lane = r.project.lanes.find((l) => l.name === 'Extra Build-up')!
+    const lane = r.project.lanes.find((l) => l.name === 'Build-up 2')!
     expect(r.project.clips.filter((c) => c.laneId === lane.id).length).toBeGreaterThan(0)
     // Into the drops: it ends where a drop starts.
     const drops = new Set(plain.sections.filter((s) => s.kind === 'drop').map((s) => s.start * 4))
     const ends = r.project.clips.filter((c) => c.laneId === lane.id).map((c) => c.start + c.length)
     expect(ends.some((e) => drops.has(e))).toBe(true)
     const twice = addLane(LIB, OPTS, r, 'buildup', 4)
-    if (twice) expect(twice.project.lanes.some((l) => l.name === 'Extra Build-up 2')).toBe(true)
+    if (twice) expect(twice.project.lanes.some((l) => l.name === 'Build-up 3')).toBe(true)
+  })
+
+  it('names an added lane on from the lanes of its kind, past the generator\'s own names', () => {
+    expect(nextLaneName('Ride', ['Kick', 'Ride'])).toBe('Ride 2')
+    expect(nextLaneName('Hats', ['Hats', 'Hats 2'])).toBe('Hats 3')
+    expect(nextLaneName('Hats', ['Hats', 'Hats 2', 'Hats 3'])).toBe('Hats 4')
+    // (Hats 2 is the generator's second hats lane: an added one is never taken for it.)
+    expect(nextLaneName('Hats', ['Hats'])).toBe('Hats 3')
+    expect(nextLaneName('Stab', ['Stab', 'Stab 2', 'Stab 3'])).toBe('Stab 4')
+    expect(nextLaneName('Build-up', ['Kick'])).toBe('Build-up 2')
+  })
+
+  it('adds chord stabs as another part each time: other notes and places, not only other samples', () => {
+    const hit = (id: number, key: string): HitItem => ({
+      id, kind: 'stab', file_name: `Organ ${id}.wav`, name: `Organ ${id}`, rel_path: `Chord Stabs/organ-${id}.wav`, key_label: key,
+      key_camelot: null, key_source: 'name', pitch_fix: 0, duration_s: 0.6, channels: 2,
+    })
+    const opts: GenerateOptions = { ...OPTS, stabs: { hits: [hit(1, 'Cm'), hit(2, 'F'), hit(3, 'Am'), hit(4, 'G'), hit(5, 'Dm'), hit(6, 'Em')] } }
+    const base = Array.from({ length: 30 }, (_, i) => generate(LIB, opts, 4242 + i)).find((x) => x.project.lanes.some((l) => l.name === 'Stab'))!
+    expect(base).toBeTruthy()
+    const where = (r: Generation) => {
+      const lane = r.project.lanes.find((l) => !base.project.lanes.some((x) => x.id === l.id))!
+      return JSON.stringify(r.project.clips.filter((c) => c.laneId === lane.id).map((c) => [c.start, c.length, c.type === 'pattern' ? c.steps : null]))
+    }
+    const parts = new Set([11, 22, 33, 44, 55, 66].map((s) => addLane(LIB, opts, base, 'stab', s)).filter((r): r is Generation => !!r).map(where))
+    expect(parts.size).toBeGreaterThan(1)
   })
 
   it('remakes an added lane in place, and leaves it be when the track\'s own lanes are made again', () => {
