@@ -1,10 +1,12 @@
-// MIDI files for the stem export (SCOPE.md §6.5): <Prefix>_markers.mid (tempo, 4/4 and the
-// section markers, so importing it into Logic recreates them) and <Prefix>_Bass.mid (the bass
-// parts as notes, to play with the real Serum patch in Logic, §6.7).
+// MIDI files for the stem export (SCOPE.md §6.5): the bass and piano parts as notes (to play
+// with the real Serum patch in Logic, §6.7), each chord stab lane as one note per hit (the chord's
+// root as it plays, §6.9), and a markers file (tempo, 4/4 and the section markers).
 
-import type { MidiItem } from '../types/api'
-import { playedNotes } from '../generate/bassline'
-import type { Clip, Marker, Project } from '../types/project'
+import type { HitItem, MidiItem } from '../types/api'
+import { patternHit } from '../audio/schedule'
+import { parseKey, playedNotes } from '../generate/bassline'
+import { pitchRate, STEPS_PER_BEAT } from './project'
+import type { Clip, Marker, PatternClip, Project } from '../types/project'
 
 export const PPQ = 480
 
@@ -72,6 +74,45 @@ export function bassNotes(project: Project, midis: MidiItem[], role: 'bass' | 'p
     }
   }
   return out.sort((a, b) => a.start - b.start || a.pitch - b.pitch)
+}
+
+/** A stab's root sits in this octave before its pitch moves (60 = C3 in Logic). */
+export const STAB_ROOT_OCTAVE = 60
+/** A full hit's MIDI velocity; softer ones scale from it (velocity² ∝ gain). */
+const STAB_FULL_VELOCITY = 100
+
+/** Whether a clip plays a Chord Stabs one-shot (SCOPE.md §6.9). */
+export const isStabClip = (c: Clip): c is PatternClip => c.type === 'pattern' && c.sample.category === 'chord_stab'
+
+/**
+ * The notes a chord stab lane plays: a note per hit, on the stab's root as it sounds there (its
+ * sample's key, moved by the clip's pitch and the hit's own move), with the groove's timing and
+ * accents as heard. A note lasts the gate (or the sample, at its pitch) and ends where the next starts.
+ */
+export function stabNotes(project: Project, laneId: string, hits: Pick<HitItem, 'rel_path' | 'key_label'>[]): PlacedNote[] {
+  const keyOf = new Map(hits.map((h) => [h.rel_path, h.key_label]))
+  const out: PlacedNote[] = []
+  for (const c of project.clips) {
+    if (c.laneId !== laneId || !isStabClip(c)) continue
+    const root = STAB_ROOT_OCTAVE + (parseKey(keyOf.get(c.sample.relPath) ?? null)?.root ?? 0)
+    const steps = Math.round(c.length * STEPS_PER_BEAT)
+    for (let i = 0; i < steps; i++) {
+      const h = patternHit(c, i)
+      if (!h) continue
+      const rings = c.gate ?? (c.sample.durationS * project.bpm) / 60 / pitchRate(h.pitch)
+      out.push({
+        start: h.beat, length: rings, pitch: Math.max(0, Math.min(127, root + h.pitch)),
+        velocity: Math.max(1, Math.min(127, Math.round(STAB_FULL_VELOCITY * Math.sqrt(h.gain)))),
+      })
+    }
+  }
+  out.sort((a, b) => a.start - b.start || a.pitch - b.pitch)
+  // One hit at a time: a note ends where the next one starts (stacked layers are lanes of their own).
+  for (let i = 0; i + 1 < out.length; i++) {
+    const next = out.find((n, j) => j > i && n.start > out[i].start + 1e-9)
+    if (next) out[i].length = Math.min(out[i].length, next.start - out[i].start)
+  }
+  return out
 }
 
 /** A MIDI file of notes (one track, channel 1), relative to `startBeat`. */

@@ -41,6 +41,19 @@ describe('export layout', () => {
     expect(midiParts(track())).toEqual([{ role: 'bass', file: 'Bass.mid' }])
   })
 
+  it('writes MIDI for every sounding chord stab lane, named as its stem', () => {
+    const p = track()
+    const stab = (laneId: string) => ({ id: `${laneId}-p`, type: 'pattern', laneId, start: 0, length: 16, gainDb: 0, patternBars: 1, steps: [0, 0, 3],
+      sample: { relPath: 'Chord Stabs/organ.wav', id: -1, name: 'organ', kind: 'oneshot', category: 'chord_stab', bars: null, durationS: 0.5 } }) as never
+    p.lanes.push({ ...p.lanes[0], id: 'stab-2', name: 'Stab 2', mute: false }, { ...p.lanes[0], id: 'stab-3', name: 'Stab 3', mute: true })
+    p.clips.push(stab('stab'), stab('stab-2'), stab('stab-3'))
+    expect(midiParts(p)).toEqual([
+      { role: 'bass', file: 'Bass.mid' },
+      { role: 'stab', file: 'Stab.mid', laneId: 'stab' },
+      { role: 'stab', file: 'Stab 2.mid', laneId: 'stab-2' },
+    ])
+  })
+
   it('adds the instrumental masters when the track sings, and knows the takes it sings', () => {
     const p = track()
     expect(hasVocals(p)).toBe(false)

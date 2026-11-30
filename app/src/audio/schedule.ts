@@ -344,21 +344,37 @@ function patternEvents(clip: PatternClip, bpm: number, from: number, to: number,
   const clipStartSec = beatToSec(clip.start, bpm)
   const first = Math.max(0, Math.floor((from - clipStartSec) / stepSec) - 1)
   const last = Math.min(stepsInClip - 1, Math.ceil((to - clipStartSec) / stepSec) + 1)
-  const g = clip.groove
-  const startStep = Math.round(clip.start * STEPS_PER_BEAT)
-  const rate = pitchRate(clip.pitch)
   for (let i = first; i <= last; i++) {
-    const v = clip.steps[i % n]
-    if (!v) continue
-    // Step i of the clip: computed from integers (beats, 16ths), not accumulated.
-    const inBar = (((startStep + i) % STEPS_PER_BAR) + STEPS_PER_BAR) % STEPS_PER_BAR
-    const start = beatToSec(clip.start + (i + (g?.offsets[inBar] ?? 0)) / STEPS_PER_BEAT, bpm)
-    const accent = g ? dbToGain(g.gains[inBar] ?? 0) : 1
+    const h = patternHit(clip, i)
+    if (!h) continue
     // A gated hit plays its gate's length and fades out at the end; any other rings to its end.
     const dur = clip.gate ? beatToSec(clip.gate, bpm) : null
-    const bend = clip.bend?.[i % n]
-    push(out, clip, bpm, start, 0, dur, gain * VELOCITY_GAIN[v] * accent, from, to, false, 0, clip.sample.relPath,
-      { rate: bend ? pitchRate((clip.pitch ?? 0) + bend) : rate, ...(dur ? { release: Math.min(GATE_RELEASE_MAX_S, dur * GATE_RELEASE_SHARE) } : {}) })
+    push(out, clip, bpm, beatToSec(h.beat, bpm), 0, dur, gain * h.gain, from, to, false, 0, clip.sample.relPath,
+      { rate: pitchRate(h.pitch), ...(dur ? { release: Math.min(GATE_RELEASE_MAX_S, dur * GATE_RELEASE_SHARE) } : {}) })
+  }
+}
+
+/** One hit of a pattern clip: where it lands (beats, groove included), how loud (linear, step velocity × accent) and its pitch (semitones). */
+export interface PatternHit {
+  beat: number
+  gain: number
+  pitch: number
+}
+
+/**
+ * Step i of a pattern clip as it plays (null: a rest). Shared by playback, the export and the
+ * stabs' MIDI file, so they place every hit alike. Computed from integers (beats, 16ths), not accumulated.
+ */
+export function patternHit(clip: PatternClip, i: number): PatternHit | null {
+  const n = clip.steps.length
+  const v = n ? clip.steps[i % n] : 0
+  if (!v) return null
+  const g = clip.groove
+  const inBar = (((Math.round(clip.start * STEPS_PER_BEAT) + i) % STEPS_PER_BAR) + STEPS_PER_BAR) % STEPS_PER_BAR
+  return {
+    beat: clip.start + (i + (g?.offsets[inBar] ?? 0)) / STEPS_PER_BEAT,
+    gain: VELOCITY_GAIN[v] * (g ? dbToGain(g.gains[inBar] ?? 0) : 1),
+    pitch: (clip.pitch ?? 0) + (clip.bend?.[i % n] ?? 0),
   }
 }
 

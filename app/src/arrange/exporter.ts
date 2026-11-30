@@ -1,7 +1,7 @@
 // Stem export (SCOPE.md §6.5): one project folder ("Generated 08 - 124 BPM - E minor") with
 // `masters/` (the mixdown, and mastered.wav: the mixdown through Ozone 11 in the engine), `stems/`
-// (one full-length WAV per lane, named as the lane) and `midi/` (the bass part, named as its
-// lane). Every WAV has the same length and starts at the range start.
+// (one full-length WAV per lane, named as the lane) and `midi/` (the bass or piano part and each
+// chord stab lane, named as their lanes). Every WAV has the same length and starts at the range start.
 //
 // One render pass in the common case. In 24-bit mode, once a stem would clip, the rest are only
 // measured (not written), and everything is rendered again with every stem lowered by the same
@@ -11,7 +11,7 @@ import { api } from '../api'
 import { renderLanes, type RenderRange } from '../audio/render'
 import { encodeWav, peakOf, type WavFormat } from '../audio/wav'
 import { formatBpm } from '../lib/format'
-import { bassNotes, notesMidi } from '../lib/midi'
+import { bassNotes, isStabClip, notesMidi, stabNotes } from '../lib/midi'
 import { BEATS_PER_BAR } from '../lib/project'
 import type { MasterResult, PreflightResult, PreflightSection } from '../types/engine'
 import type { Project } from '../types/project'
@@ -29,7 +29,7 @@ export interface ExportOptions {
   laneIds: string[]
   /** The masters: the mixdown, and mastered.wav made from it. */
   master: boolean
-  /** The bass part as MIDI. */
+  /** The bass (or piano) part and the chord stabs as MIDI. */
   midi: boolean
   /** Linear gain applied to every stem (auto-gain); 1 = none. */
   gain: number
@@ -230,14 +230,31 @@ export function exportTargets(project: Project, o: Pick<ExportOptions, 'laneIds'
   return targets
 }
 
-/** The melodic part written as MIDI: the bass, named as its lane. */
-export function midiParts(project: Project): { role: 'bass' | 'piano'; file: string }[] {
-  return (['bass', 'piano'] as const).flatMap((role) => {
+export interface MidiPart {
+  role: 'bass' | 'piano' | 'stab'
+  file: string
+  /** A stab part's lane (a file per stab lane, as its stem). */
+  laneId?: string
+}
+
+/**
+ * The parts written as MIDI, named as their lanes: the bass and the piano, and every chord stab
+ * lane that sounds (a stab is a one-shot played on several notes: its hits as notes, SCOPE.md §6.9).
+ */
+export function midiParts(project: Project): MidiPart[] {
+  const parts: MidiPart[] = (['bass', 'piano'] as const).flatMap((role) => {
     const clip = project.clips.find((c) => c.type === 'audio' && c.bass && (c.bass.role ?? 'bass') === role)
     if (!clip) return []
     const lane = project.lanes.find((l) => l.id === clip.laneId)
     return [{ role, file: `${safeName(lane?.name ?? (role === 'bass' ? 'Bass' : 'Piano'))}.mid` }]
   })
+  for (const lane of project.lanes) {
+    if (lane.mute || !project.clips.some((c) => c.laneId === lane.id && isStabClip(c))) continue
+    let file = `${safeName(lane.name)}.mid`
+    for (let n = 2; parts.some((p) => p.file === file); n++) file = `${safeName(lane.name)} ${n}.mid`
+    parts.push({ role: 'stab', file, laneId: lane.id })
+  }
+  return parts
 }
 
 /** Whether the range is the whole track (the pre-flight asks a DJ intro and outro of that only). */
@@ -318,9 +335,10 @@ export async function exportStems(project: Project, o: ExportOptions,
   }
   const parts = o.midi ? midiParts(project) : []
   if (parts.length && !isCancelled()) {
-    const midis = await api.listMidi()
-    for (const { file, role } of parts) {
-      const notes = bassNotes(project, midis, role)
+    const midis = parts.some((p) => p.role !== 'stab') ? await api.listMidi() : []
+    const hits = parts.some((p) => p.role === 'stab') ? await api.listHits() : []
+    for (const { file, role, laneId } of parts) {
+      const notes = role === 'stab' ? stabNotes(project, laneId!, hits) : bassNotes(project, midis, role)
       const data = notesMidi(notes, project.bpm, o.range.startBeat, o.range.endBeat, file.replace(/\.mid$/, ''))
       await api.writeExportFile(exportDir(o, 'midi'), file, data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer)
       result.written.push(`midi/${file}`)

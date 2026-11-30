@@ -191,7 +191,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           <label className={cx('flex items-center gap-2 col-span-2', !parts.length && 'text-faint')}>
             <input type="checkbox" className="accent-[#e2c35f]" checked={midi && parts.length > 0} disabled={running || !parts.length} onChange={(e) => setMidi(e.target.checked)} />
             <span className="font-medium">MIDI</span>
-            <span className="text-[11px] text-faint">{parts.length ? parts.map((m) => `midi/${m.file}`).join(', ') : 'no bass part'}</span>
+            <span className="text-[11px] text-faint">{parts.length ? parts.map((m) => `midi/${m.file}`).join(', ') : 'no bass or stab part'}</span>
           </label>
         </div>
       </div>
