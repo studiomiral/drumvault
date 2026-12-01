@@ -3,7 +3,7 @@ import { playback } from '../audio/engine'
 import { BEATS_PER_BAR, canReplace, clipEnd, clipsInRange, loopBeats, makeClip, makeLane, makeMarker, nextMarkerName, snap, uid } from '../lib/project'
 import { ContextMenu, type MenuEntry } from '../components/ContextMenu'
 import {
-  clipboardSample, copySelection, cutSelection, deleteSelection, duplicateSelection, hasClipboard, pasteAt, removeFades,
+  clipboardSample, copySelection, cutSelection, deleteSelection, duplicateSelection, hasClipboard, pasteAt, removeFades, sectionDuplicate, sectionRemove,
   changeBass, hasBass, newClipBassline, pitchSelection, replaceWith, revealInFinder, shiftSelection, showInLibrary, splitSelectionAt, stepBass, swapForSimilar,
 } from './commands'
 import { CATEGORY_LABELS } from '../lib/format'
@@ -499,12 +499,13 @@ export function Timeline({ onMarkerEdit }: { onMarkerEdit: (m: Marker, x: number
       st.selectMarker(m.id)
       items = [
         { label: 'Rename section…', onClick: () => onMarkerEdit(m, beatToX(m.start, px, sx)) },
-        { label: 'Duplicate section', shortcut: '⌘D', onClick: duplicateSelection },
+        { label: 'Duplicate section', shortcut: '⌘D', title: 'A copy right after it; the rest of the track moves later', onClick: () => sectionDuplicate(m.id) },
         { label: 'Loop this section', onClick: () => st.edit('Set loop', (d) => {
           d.loop = { start: m.start, end: m.end, enabled: true }
         }) },
         { label: 'Play section', onClick: () => void playback.play(m.start) },
         'separator',
+        { label: 'Remove section', danger: true, title: 'Its clips go and the rest of the track moves back', onClick: () => sectionRemove(m.id) },
         { label: 'Delete section marker', danger: true, title: 'The clips stay', onClick: () => st.edit('Delete marker', (d) => {
           d.markers = d.markers.filter((k) => k.id !== m.id)
         }) },

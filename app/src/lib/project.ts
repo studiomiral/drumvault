@@ -198,6 +198,12 @@ export function splitClip(c: Clip, beat: number): [Clip, Clip] | null {
     left.gainTo = mid
     right.gainDb = mid
   }
+  if (c.filter && c.filter.to != null && c.filter.to !== c.filter.from) {
+    // A filter sweep carries on where it was (exponential, as filterCutoff plays it).
+    const mid = c.filter.from * (c.filter.to / c.filter.from) ** (d / c.length)
+    left.filter = { ...c.filter, to: mid }
+    right.filter = { ...c.filter, from: mid }
+  }
   if (c.verb) {
     // The reverb build carries on where it was: the left half up to the split, the right from it.
     const t = (d / c.length) ** 2

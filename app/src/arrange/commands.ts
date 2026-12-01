@@ -4,12 +4,13 @@
 import { api } from '../api'
 import { playback } from '../audio/engine'
 import {
-  BEATS_PER_BAR, canReplace, duplicateClips, pasteClips, replaceSample, sampleRef, shiftContent, splitClip, uid,
+  BEATS_PER_BAR, canReplace, clipsInRange, duplicateClips, pasteClips, replaceSample, sampleRef, shiftContent, splitClip,
 } from '../lib/project'
 import { useApp } from '../store/app'
 import { useLibrary } from '../store/library'
 import { useProject } from '../store/project'
-import type { BassRender, Clip, SampleRef } from '../types/project'
+import type { BassRender, Clip, Project, SampleRef } from '../types/project'
+import { duplicateSection, removeSection } from './sections'
 import { bassPath } from '../audio/schedule'
 import { loadBass, useBass, bassPatches } from '../store/bass'
 import { bassModel, generateBassline, generatedMidi, isGenerated, keyOfLine } from '../generate/bassline'
@@ -95,22 +96,48 @@ export function deleteSelection(): void {
 
 /**
  * ⌘D / R: copies of the selection placed right after it. With a section marker selected the
- * whole section is duplicated: its clips move by the section length and the marker is copied.
+ * whole section is duplicated (sectionDuplicate).
  */
 export function duplicateSelection(): void {
   const st = useProject.getState()
+  if (st.selectedMarker && st.project.markers.some((m) => m.id === st.selectedMarker)) return sectionDuplicate(st.selectedMarker)
   const sel = selectedClips()
-  const marker = st.project.markers.find((m) => m.id === st.selectedMarker)
-  if (!sel.length && !marker) return
-  const span = marker ? marker.end - marker.start : undefined
-  const copies = duplicateClips(sel, span)
-  const markerCopy = marker ? { ...marker, id: uid('m'), start: marker.end, end: marker.end + span! } : null
-  st.edit(markerCopy ? `Duplicate section ${marker!.name}` : `Duplicate ${plural(copies.length, 'clip')}`, (d) => {
+  if (!sel.length) return
+  const copies = duplicateClips(sel)
+  st.edit(`Duplicate ${plural(copies.length, 'clip')}`, (d) => {
     d.clips.push(...copies)
-    if (markerCopy) d.markers.push(markerCopy)
   })
   st.select(copies.map((c) => c.id))
-  if (markerCopy) st.selectMarker(markerCopy.id)
+}
+
+/** A section played twice: its copy right after it, the rest of the track moving later (arrange/sections.ts). */
+export function sectionDuplicate(markerId: string): void {
+  const st = useProject.getState()
+  const m = st.project.markers.find((x) => x.id === markerId)
+  if (!m) return
+  let copy: string | null = null
+  st.edit(`Duplicate section ${m.name}`, (d) => {
+    copy = duplicateSection(d as Project, markerId)
+  })
+  const p = useProject.getState().project
+  const added = p.markers.find((x) => x.id === copy)
+  if (added) {
+    st.select(clipsInRange(p.clips, added.start, added.end).map((c) => c.id))
+    st.selectMarker(added.id)
+  }
+  preload()
+}
+
+/** A section taken out, the rest of the track moving back so no silence is left (arrange/sections.ts). */
+export function sectionRemove(markerId: string): void {
+  const st = useProject.getState()
+  const m = st.project.markers.find((x) => x.id === markerId)
+  if (!m) return
+  st.edit(`Remove section ${m.name}`, (d) => {
+    removeSection(d as Project, markerId)
+  })
+  st.select([])
+  st.selectMarker(null)
 }
 
 /** ⇧← / ⇧→: move the sound of the selected clips a beat earlier/later inside their loop. */
