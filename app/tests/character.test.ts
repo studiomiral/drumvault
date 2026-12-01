@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bassPath } from '../src/audio/schedule'
-import { breakShape, CHARACTERS, isReese, PAD_BARS, padNotes, pickLead } from '../src/generate/character'
+import { bassOutUnderPad, breakShape, CHARACTERS, isReese, PAD_BARS, PAD_PARTS, padNotes, padProgName, pickLead, type PadPart } from '../src/generate/character'
 import { changeKey, generate, rerollPad, setTrackRule, type GenerateOptions, type Generation } from '../src/generate/generator'
 import { CHOICES } from '../src/generate/choices'
 import { Rng } from '../src/generate/rng'
@@ -124,6 +124,55 @@ describe('the breakdown layer: a pad or a reese', () => {
     expect(isReese(serum('Dark Reese', 'Reese'))).toBe(true)
     expect(isReese(serum('Wide Sub', 'Basses'))).toBe(true)
     expect(isReese(serum('Warm Pad'))).toBe(false)
+    // A folder holding both: the patch's own name decides.
+    expect(isReese(serum('FSS_S2MHEV6_Pad_Energy', 'House - Pad & Reese'))).toBe(false)
+    expect(isReese(serum('NW_TM_bass_kyle_reese', 'House - Pad & Reese'))).toBe(true)
+  })
+
+  it('plays the root, its octave, its fifth, the chord or a progression a bar a chord', () => {
+    const pitches = (part: PadPart, key = 'Fm', prog = 0) => padNotes(key, false, part, prog)!.map((n) => n[2])
+    expect(pitches('root')).toEqual([53])
+    expect(pitches('octave')).toEqual([53, 65])
+    expect(pitches('fifth')).toEqual([53, 60])
+    expect(pitches('chord')).toEqual([53, 56, 60, 65])
+    // VI–VII–i–VII in F minor: Db, Eb, Fm, Eb, a bar each, the roots stepping round F.
+    const prog = padNotes('Fm', false, 'progression', 0)!
+    expect(padProgName(0)).toBe('VI–VII–i–VII')
+    expect([0, 4, 8, 12].map((t) => prog.filter((n) => n[0] === t).map((n) => n[2]))).toEqual([
+      [49, 53, 56, 61], [51, 55, 58, 63], [53, 56, 60, 65], [51, 55, 58, 63]])
+    expect(prog.every((n) => n[1] === 4)).toBe(true)
+    // A major key borrows them: bVI–bVII–I in C (Ab, Bb, C major).
+    expect(padNotes('C', false, 'progression', 0)!.filter((n) => n[0] === 8).map((n) => n[2])).toEqual([48, 52, 55, 60])
+    expect(padProgName(0, false)).toBe('VI–VII–I–VII')
+    // iv is minor.
+    expect(padNotes('Am', false, 'progression', 4)!.filter((n) => n[0] === 0).map((n) => n[2])).toEqual([62, 65, 69, 74])
+    // A reese stays one low note whatever the part.
+    expect(padNotes('Am', true, 'progression')!.map((n) => n[2])).toEqual([33])
+  })
+
+  it('draws every part across tracks, and takes the bass out under a progression', () => {
+    const pads = gens.filter((g) => padClips(g)[0]?.bass!.midiName === 'Pad')
+    const parts = new Set(pads.map((g) => g.rules.padPart))
+    expect([...parts].sort()).toEqual([...PAD_PARTS].sort())
+    const bassUnder = (g: Generation) => padClips(g).some((p) => g.project.clips.some((c) => c.type === 'audio' && (c.bass?.role ?? '') === 'bass'
+      && c.start < p.start + p.length && c.start + c.length > p.start))
+    const progs = pads.filter((g) => g.rules.padPart === 'progression')
+    expect(progs.length).toBeGreaterThan(0)
+    for (const g of progs) {
+      expect(bassUnder(g)).toBe(false)
+      expect(g.choices.some((c) => /^break layer: a pad .* playing (VI|i|iv)–.* no bass under it/.test(c))).toBe(true)
+    }
+    // Under any other pad part the bass plays as the track's rules have it (here: under some of them).
+    expect(pads.filter((g) => g.rules.padPart !== 'progression' && g.bass).some(bassUnder)).toBe(true)
+    // bassOutUnderPad cuts a bass clip crossing the pad's edges at them.
+    const g = progs.find((x) => x.bass)!
+    const p = structuredClone(g.project)
+    const pad = padClips(g)[0]
+    p.clips = [...p.clips.filter((c) => !(c.type === 'audio' && c.bass?.role === 'bass')),
+      { ...structuredClone(pad), id: 'b', bass: { ...pad.bass!, role: 'bass' }, start: pad.start - 8, length: pad.length + 16 }]
+    bassOutUnderPad(p)
+    expect(p.clips.filter((c) => c.id === 'b' || (c.type === 'audio' && c.bass?.role === 'bass')).map((c) => [c.start, c.start + c.length]))
+      .toEqual([[pad.start - 8, pad.start], [pad.start + pad.length, pad.start + pad.length + 8]])
   })
 
   it('lays a breakdown out: stripped first, then the layer, the lead from halfway', () => {
@@ -155,7 +204,7 @@ describe('the breakdown layer: a pad or a reese', () => {
       for (const c of padClips(g)) {
         expect(g.sections.some((x) => x.kind === 'break' && c.start >= x.start * 4 && c.start < (x.start + x.bars) * 4)).toBe(true)
         expect(c.filter?.type).toMatch(/lowpass|highpass/)
-        expect(c.bass!.notes).toEqual(padNotes(g.key, c.bass!.midiName === 'Reese'))
+        expect(c.bass!.notes).toEqual(padNotes(g.key, c.bass!.midiName === 'Reese', g.rules.padPart as PadPart, Number(g.rules.padProg)))
         expect(c.sample.relPath).toBe(bassPath(c.bass!, g.project.bpm))
         expect(c.sample.relPath.startsWith('.drumvault/pads/')).toBe(true)
       }
@@ -168,8 +217,8 @@ describe('the breakdown layer: a pad or a reese', () => {
     }
     expect(withPad.some((g) => padClips(g)[0].bass!.midiName === 'Reese')).toBe(true)
     expect(withPad.some((g) => padClips(g)[0].bass!.midiName === 'Pad')).toBe(true)
-    // No patches: none; the rest of the track is the same with or without it.
-    const g = withPad[0]
+    // No patches: none; the rest of the track is the same with or without it (a progression takes the bass out under it).
+    const g = withPad.find((x) => x.rules.padPart !== 'progression')!
     const bare = generate(LIB, { ...OPTS, pads: null }, g.seed)
     expect(padClips(bare)).toEqual([])
     const rest = (x: Generation) => JSON.stringify(x.project.clips.filter((c) => !(c.type === 'audio' && c.bass?.role === 'pad')).map(({ id: _i, laneId: _l, ...c }) => c))
@@ -181,7 +230,9 @@ describe('the breakdown layer: a pad or a reese', () => {
     const r = rerollPad(LIB, OPTS, g, 5)!
     expect(r).not.toBeNull()
     const other = changeKey(LIB, OPTS, g, g.key === 'Cm' ? 'Dm' : 'Cm', 1)
-    for (const c of padClips(other)) expect(c.bass!.notes).toEqual(padNotes(other.key, c.bass!.midiName === 'Reese'))
+    for (const c of padClips(other)) expect(c.bass!.notes).toEqual(padNotes(other.key, c.bass!.midiName === 'Reese', g.rules.padPart as PadPart, Number(g.rules.padProg)))
+    // The part stays with the track: another patch plays the same part.
+    expect(r.rules.padPart).toBe(g.rules.padPart)
   })
 })
 

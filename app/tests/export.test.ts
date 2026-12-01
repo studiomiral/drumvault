@@ -41,6 +41,15 @@ describe('export layout', () => {
     expect(midiParts(track())).toEqual([{ role: 'bass', file: 'Bass.mid' }])
   })
 
+  it('writes the pad as MIDI too, named as its lane', () => {
+    const p = track()
+    p.lanes.push({ ...p.lanes[0], id: 'pad', name: 'Pad', mute: false })
+    p.clips.push({ id: 'pad-1', type: 'audio', laneId: 'pad', start: 0, length: 16, gainDb: 0, trimBeats: 0,
+      sample: { relPath: '.drumvault/pads/x.wav', id: -1, name: 'x', kind: 'loop', category: 'melodic', bars: 4, durationS: 8, bpm: 124 },
+      bass: { role: 'pad', preset: '/p.SerumPreset', presetName: 'p', midiId: 0, midiName: 'Pad', transpose: 0, notes: [[0, 16, 57, 90]], bars: 4 } })
+    expect(midiParts(p)).toEqual([{ role: 'bass', file: 'Bass.mid' }, { role: 'pad', file: 'Pad.mid' }])
+  })
+
   it('writes MIDI for every sounding chord stab lane, named as its stem', () => {
     const p = track()
     const stab = (laneId: string) => ({ id: `${laneId}-p`, type: 'pattern', laneId, start: 0, length: 16, gainDb: 0, patternBars: 1, steps: [0, 0, 3],

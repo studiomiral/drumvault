@@ -161,6 +161,12 @@ CHOICES.push(
     options: [{ value: 'loop', label: 'a loop on the key (the bass as it is)' }, { value: 'progression', label: 'a progression (the bass follows it)' }] },
   { rule: 'padIn', label: 'Break layer', group: 'Breakdowns', roles: ['pad'], when: (g) => has('break')(g) && !!g.rules.padPreset, unset: false,
     options: yesNo('a pad or a reese', 'none') },
+  { rule: 'padPart', label: 'Pad plays', group: 'Breakdowns', roles: ['pad', 'bass'], unset: 'chord',
+    when: (g) => !!g.rules.padIn && g.project.clips.some((c) => c.type === 'audio' && c.bass?.role === 'pad' && c.bass.midiName === 'Pad'),
+    options: [
+      { value: 'root', label: 'the root' }, { value: 'octave', label: 'the root and its octave' }, { value: 'fifth', label: 'the root and its fifth' },
+      { value: 'chord', label: "the key's chord" }, { value: 'progression', label: 'a progression (no bass under it)' },
+    ] },
 )
 
 /** The stab choices of tracks whose stabs are written for them (rule `stabFit`). */

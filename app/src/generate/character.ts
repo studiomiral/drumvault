@@ -4,7 +4,9 @@
 // teased in the intro, exposed in the breakdowns, given room and a little level. Also the layer
 // made for breakdowns (§6.7b): a pad's chord or a reese's one note through a Serum patch.
 
+import { clipEnd, splitClip } from '../lib/project'
 import type { SerumPreset } from '../types/api'
+import type { Clip, Project } from '../types/project'
 import { parseKey } from './bassline'
 import type { Rng } from './rng'
 
@@ -89,17 +91,47 @@ export function leadRules(lead: Lead | null): Record<string, unknown> {
 /** The layer's loop: one held chord or note, 4 bars, starting again seamlessly. */
 export const PAD_BARS = 4
 
-/** A patch is a reese (one low note) when its name, folder or tags say so; any other is a pad (a chord). */
+/**
+ * A patch is a reese (one low note) when its name or tags say so; any other is a pad. Its folder
+ * counts only when it names reeses alone ("House - Pad & Reese" holds both, so there the name decides).
+ */
 export function isReese(p: Pick<SerumPreset, 'name' | 'folder' | 'tags'>): boolean {
-  return /rees|\bbass\b|\bsub\b/i.test(`${p.name} ${p.folder} ${(p.tags ?? []).join(' ')}`)
+  const REESE = /rees|\bbass\b|\bsub\b/i
+  return REESE.test(`${p.name} ${(p.tags ?? []).join(' ')}`) || (REESE.test(p.folder) && !/pad/i.test(p.folder))
+}
+
+/** What a pad plays over its loop (rule `padPart`, drawn evenly): tracks made before held the chord. */
+export const PAD_PARTS = ['root', 'octave', 'fifth', 'chord', 'progression'] as const
+export type PadPart = (typeof PAD_PARTS)[number]
+
+/**
+ * A pad's progressions (rule `padProg`): a chord a bar over its 4-bar loop, each chord's root in
+ * semitones from the key's root. iv is minor, VI and VII major, the key's own chord as the key is
+ * (a major key borrows them: bVI–bVII–I).
+ */
+export const PAD_PROGRESSIONS: number[][] = [
+  [8, 10, 0, 10],   // VI–VII–i–VII
+  [0, 8, 10, 0],    // i–VI–VII–i
+  [0, 10, 8, 10],   // i–VII–VI–VII
+  [8, 10, 0, 0],    // VI–VII–i–i
+  [5, 8, 10, 0],    // iv–VI–VII–i
+]
+
+const DEGREE: Record<number, string> = { 0: 'i', 5: 'iv', 8: 'VI', 10: 'VII' }
+
+/** "VI–VII–i–VII" (a major key's own chord as I). */
+export function padProgName(prog: number, minor = true): string {
+  return (PAD_PROGRESSIONS[prog] ?? PAD_PROGRESSIONS[0]).map((d) => (d === 0 && !minor ? 'I' : DEGREE[d])).join('–')
 }
 
 /**
  * What the layer holds in `key`, as notes [start beats, length beats, pitch, velocity] over its
- * loop: a reese its root, low (E1 to D#2: one note, no harmony); a pad the key's chord around
- * middle C (root, third, fifth and the root again above). Null without a key.
+ * loop: a reese its root, low (E1 to D#2: one note, no harmony); a pad, around C3, its part: the
+ * root, the root and its octave, the root and its fifth, the key's chord (root, third, fifth and
+ * the root above), or a progression of such chords, a bar each, their roots nearest the key's
+ * (moving in steps). Null without a key.
  */
-export function padNotes(key: string | null, reese: boolean): [number, number, number, number][] | null {
+export function padNotes(key: string | null, reese: boolean, part: PadPart = 'chord', prog = 0): [number, number, number, number][] | null {
   const k = parseKey(key)
   if (!k) return null
   const length = PAD_BARS * 4
@@ -108,7 +140,46 @@ export function padNotes(key: string | null, reese: boolean): [number, number, n
     return [[0, length, p > 39 ? p - 12 : p, 100]]
   }
   const root = 48 + k.root
-  return [root, root + (k.minor ? 3 : 4), root + 7, root + 12].map((p) => [0, length, p, 90] as [number, number, number, number])
+  const held = (pitches: number[], at = 0, len = length) => pitches.map((p) => [at, len, p, 90] as [number, number, number, number])
+  const chord = (r: number, third: number) => [r, r + third, r + 7, r + 12]
+  switch (part) {
+    case 'root': return held([root])
+    case 'octave': return held([root, root + 12])
+    case 'fifth': return held([root, root + 7])
+    case 'progression': {
+      const degrees = PAD_PROGRESSIONS[prog] ?? PAD_PROGRESSIONS[0]
+      const bar = length / degrees.length
+      return degrees.flatMap((d, i) => {
+        const third = d === 0 ? (k.minor ? 3 : 4) : d === 5 ? 3 : 4
+        return held(chord(root + (((d + 6) % 12) - 6), third), i * bar, bar)
+      })
+    }
+    default: return held(chord(root, k.minor ? 3 : 4))
+  }
+}
+
+/** Beats [start, end) where a pad plays a progression: the bass is out there (SCOPE.md §6.7b). */
+export function padProgressionSpans(clips: Clip[]): [number, number][] {
+  return clips.filter((c) => c.type === 'audio' && c.bass?.role === 'pad' && c.bass.midiName === 'Pad'
+    && new Set((c.bass.notes ?? []).map((n) => n[0])).size > 1).map((c) => [c.start, c.start + c.length])
+}
+
+/** The bass taken out where a pad plays a progression (clips crossing its edges cut there). */
+export function bassOutUnderPad(project: Project): void {
+  const spans = padProgressionSpans(project.clips)
+  if (!spans.length) return
+  const isBass = (c: Clip) => c.type === 'audio' && !!c.bass && (c.bass.role ?? 'bass') === 'bass'
+  let clips = project.clips
+  for (const [a, z] of spans) {
+    clips = clips.flatMap((c) => {
+      if (!isBass(c) || c.start >= z || clipEnd(c) <= a) return [c]
+      const out: Clip[] = []
+      if (c.start < a) out.push(splitClip(c, a)![0])
+      if (clipEnd(c) > z) out.push(splitClip(c, z)![1])
+      return out
+    })
+  }
+  project.clips = clips
 }
 
 /** How a breakdown is laid out: the bars it strips down over before the layer comes in, and the bar the lead is exposed from. */

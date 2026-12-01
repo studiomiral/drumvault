@@ -281,7 +281,7 @@ export function eqLanes(project: Project, samples: Map<string, SampleListItem>, 
     if (!role) continue
     const clips = clipsOf(lane.id)
     // A build-up playing the kick (a kick roll) keeps its low end; so does a breakdown layer that is a reese (a low note).
-    const low = role === 'pad' && clips.some((c) => c.type === 'audio' && c.bass?.notes?.some((n) => n[2] < 48))
+    const low = role === 'pad' && clips.some((c) => c.type === 'audio' && c.bass?.midiName === 'Reese')
     const cut = low || (role === 'buildup' && clips.some((c) => c.sample.category === 'kick')) ? undefined : LOW_CUT_HZ[role]
     const bands: EqBand[] = [
       ...(cut ? [{ type: 'highpass' as const, freq: cut, gainDb: 0, q: FLAT_Q_DB }] : []),

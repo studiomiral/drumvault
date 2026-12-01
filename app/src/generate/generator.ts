@@ -30,7 +30,7 @@ import { barsFor, BUILD_LABEL, halfwayBars, KICK_MODE_LABEL, makeOrganicStructur
 import { mainBuildOf, mainBuilds, readReference, templateFrom, templateFromReference, vocalAtWeights, type Arc, type Template } from './template'
 import { checkMix, kickBass, REGIONS, type MixCheck } from './mix'
 import {
-  breakShape, CHARACTER_LABEL, characterRules, CHARACTERS, isReese, LEAD_DB, LEAD_LABEL, leadRules, PAD_BARS, PAD_CHANCE, padNotes, pickLead,
+  bassOutUnderPad, breakShape, CHARACTER_LABEL, characterRules, CHARACTERS, isReese, LEAD_DB, LEAD_LABEL, leadRules, PAD_BARS, PAD_CHANCE, PAD_PARTS, PAD_PROGRESSIONS, padNotes, padProgName, pickLead, type PadPart,
   type Character, type Lead,
 } from './character'
 import { balanceFrom, dropRanges, evenClips, laneHitDb, levelLanes, punchRefs, STAB_UNDER_KICK_DB, type Balance } from './balance'
@@ -169,7 +169,7 @@ const BUILDUP_NOTE: Record<typeof BUILDUPS[number], string> = {
  * Rules newer than some saved generations: a track made before them is remade without them
  * (no build-up appears on a lane made again).
  */
-const LATER_RULES: Rules = { bedIn: false, character: null, lead: null, padIn: false, stabFit: false, glue: false, buildup: 'none', buildupBars: 4, buildupCrash: 'none', ioLift: false, firstDrop: 'full', stringsIn: false, vocalIn: false, stabCount: 1, stabTurns: 'hits', stabLoop: false, bassTurn: 'none', dropIn: null, bigBuild: 'usual', keys: 'stabs' }
+const LATER_RULES: Rules = { padPart: 'chord', padProg: 0, bedIn: false, character: null, lead: null, padIn: false, stabFit: false, glue: false, buildup: 'none', buildupBars: 4, buildupCrash: 'none', ioLift: false, firstDrop: 'full', stringsIn: false, vocalIn: false, stabCount: 1, stabTurns: 'hits', stabLoop: false, bassTurn: 'none', dropIn: null, bigBuild: 'usual', keys: 'stabs' }
 const rulesOf = (g: Generation): Rules => ({ ...LATER_RULES, ...g.rules })
 
 /** A lane's step in the starting mix (see LANES). */
@@ -1539,7 +1539,9 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
   // ---- the breakdown layer (§6.7b; an RNG of its own): a pad's chord or a reese's note ----
   const prng = new Rng(seed ^ 0x50414453)
   const padPool = key ? opts.pads?.presets ?? [] : []
-  const padDraw = { in: prng.chance(PAD_CHANCE[character ?? drawnCharacter]), preset: padPool.length ? prng.pick(padPool).path : null, hz: prng.int(250, 600) }
+  const padDraw = { in: prng.chance(PAD_CHANCE[character ?? drawnCharacter]), preset: padPool.length ? prng.pick(padPool).path : null, hz: prng.int(250, 600),
+    // What a pad plays (drawn evenly; after the others, so they stay as they were drawn before).
+    part: prng.pick([...PAD_PARTS]) as PadPart, prog: prng.int(0, PAD_PROGRESSIONS.length - 1) }
   const drawn = {
     fx: rng.weighted([['sparse', 1], ['normal', 3], ['busy', 1.5]] as const),
     // Every 16 bars in drops (crashes also in intro and outro): a crash on the 1, the bar before
@@ -1690,6 +1692,8 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
     padIn: padPool.length > 0 && padDraw.in,
     padPreset: padDraw.preset,
     padHz: padDraw.hz,
+    padPart: padDraw.part,
+    padProg: padDraw.prog,
     // A very quiet texture under the track (between the intro and the outro), ducking under the kick.
     bedIn: bedHits.length > 0 && arng.chance(BED_CHANCE),
     // The feel: how much of the main loop's groove the one-shots and the bass take on.
@@ -1770,6 +1774,11 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
   else Object.assign(rules, { pianoKind: null, pianoPreset: null })
   // A progression has no pad or strings under it (they hold the key's chord).
   if (pianoPart?.kind === 'progression') Object.assign(rules, { padIn: false, stringsIn: false })
+  // A track led by the bass keeps it in the breakdowns: its pad doesn't play a progression (which
+  // takes the bass out), unless chosen or locked so.
+  if (lead === 'bass' && rules.padPart === 'progression' && keep.rules?.padPart !== 'progression' && locks?.padPart !== 'progression') {
+    rules.padPart = (['root', 'octave', 'fifth', 'chord'] as const)[Number(rules.padProg) % 4]
+  }
   // A build-up or a roll sample into drops, not both: a locked roll goes without the build-up,
   // otherwise the build-up takes the roll's place (a fill can still lead in with it).
   if (rules.buildup !== 'none' && rules.dropFill === 'roll') {
@@ -2854,7 +2863,9 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
   // the next part (the breakdown's shape: strip, the new layer, the build) ----
   const padPatch = rules.padIn && rules.padPreset ? (opts.pads?.presets ?? []).find((x) => x.path === rules.padPreset) ?? null : null
   const padReese = !!padPatch && isReese(padPatch)
-  const padLine = padPatch ? padNotes(key, padReese) : null
+  const padPart = (rules.padPart ?? 'chord') as PadPart
+  const padProg = Number(rules.padProg ?? 0)
+  const padLine = padPatch ? padNotes(key, padReese, padPart, padProg) : null
   let padBreaks = 0
   if (padPatch && padLine) {
     const render: BassRender = {
@@ -3302,6 +3313,8 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
   if (bedLane) bedLane.duck = BED_DUCK
   const laneIds = new Map(LANES.map((l, i) => [l.role, project.lanes[i].id]))
   project.clips = lanes.clips(laneIds)
+  // A pad playing a progression has no bass under it (SCOPE.md §6.7b).
+  bassOutUnderPad(project)
   // ---- the fills made anew: a short fill never as it was recorded ----
   const fillWords = rules.fillVariants
     ? varyFills(project.clips, project.lanes.find((l) => l.name === 'Fills')?.id, new Map(all.map((s) => [s.rel_path, s])), fills, new Rng(seed ^ 0x46494c4c))
@@ -3404,7 +3417,14 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
   if (character) choices.splice(tpl ? 1 : 0, 0, `${CHARACTER_LABEL[character]}${lead ? `, led by ${LEAD_LABEL[lead]}: teased in the intro, in the clear in the breakdowns` : ''}`)
   const bedMove = bed ? bedShift(bed, key)! : 0
   if (bed) choices.push(`ambience bed: ${bed.name}${bedMove ? `, a tonal bed pitched ${bedMove > 0 ? '+' : ''}${bedMove} into ${key}` : ''}, very quiet from the end of the intro to the outro, ducking under the kick`)
-  if (padBreaks && padPatch) choices.push(`break layer: ${padReese ? 'a reese' : 'a pad'} (${padPatch.name}) ${padReese ? `on ${key?.replace(/m$/, '')}` : `holding ${key}`}, opening into the next part`)
+  if (padBreaks && padPatch) {
+    const k0 = key?.replace(/m$/, '')
+    const plays = padReese ? `on ${k0}` : {
+      root: `on ${k0}`, octave: `on ${k0} and its octave`, fifth: `on ${k0} and its fifth`, chord: `holding ${key}`,
+      progression: `playing ${padProgName(padProg, !!key?.endsWith('m'))} in ${key}, no bass under it`,
+    }[padPart]
+    choices.push(`break layer: ${padReese ? 'a reese' : 'a pad'} (${padPatch.name}) ${plays}, opening into the next part`)
+  }
   if (piano) {
     choices.push(piano.kind === 'progression'
       ? `a piano progression, ${piano.names.join(' – ')} over ${piano.midi.bars} bars, through ${piano.preset.name}: the bassline follows it, no pad`
@@ -3880,7 +3900,8 @@ export function changeKey(all: SampleListItem[], opts: GenerateOptions, g: Gener
   project.clips = project.clips.map((c) => {
     if (c.type === 'audio' && c.bass?.role === 'pad') {
       // The breakdown layer: its chord or note written again in the new key.
-      const notes = padNotes(key, c.bass.midiName === 'Reese')
+      const r = rulesOf(g)
+      const notes = padNotes(key, c.bass.midiName === 'Reese', r.padPart as PadPart, Number(r.padProg ?? 0))
       if (!notes) return c
       const render = { ...c.bass, keyLabel: key, notes }
       return { ...c, bass: render, sample: { ...c.sample, relPath: bassPath(render, project.bpm) } }
@@ -4003,7 +4024,10 @@ export function rerollBed(all: SampleListItem[], opts: GenerateOptions, g: Gener
 /** Another breakdown layer for the same track (the Pads module's button), or one in a track without; the rest as it is. */
 export function rerollPad(all: SampleListItem[], opts: GenerateOptions, g: Generation, seed: number): Generation | null {
   if (!opts.pads?.presets.length || !g.key) return null
-  return rerollGroup(all, opts, g, seed, new Set<Role>(['pad']), new Set(LANE_RULES.pad), { padIn: true }, 'break layer')
+  const next = rerollGroup(all, opts, g, seed, new Set<Role>(['pad']), new Set(LANE_RULES.pad), { padIn: true }, 'break layer')
+  // (The bass isn't made again: a pad now playing a progression takes it out under it.)
+  if (next) bassOutUnderPad(next.project)
+  return next
 }
 
 export function rerollStrings(all: SampleListItem[], opts: GenerateOptions, g: Generation, seed: number): Generation | null {

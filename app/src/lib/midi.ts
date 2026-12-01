@@ -55,8 +55,8 @@ export interface PlacedNote {
   velocity: number
 }
 
-/** The notes the project's bass clips play: each clip's MIDI looped from its trim, transposed, cut at the clip end. */
-export function bassNotes(project: Project, midis: MidiItem[], role: 'bass' | 'piano' = 'bass'): PlacedNote[] {
+/** The notes the project's bass (or piano, or pad) clips play: each clip's MIDI looped from its trim, transposed, cut at the clip end. */
+export function bassNotes(project: Project, midis: MidiItem[], role: 'bass' | 'piano' | 'pad' = 'bass'): PlacedNote[] {
   const out: PlacedNote[] = []
   for (const c of project.clips as Clip[]) {
     if (c.type !== 'audio' || !c.bass || (c.bass.role ?? 'bass') !== role) continue
