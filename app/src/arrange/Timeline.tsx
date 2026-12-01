@@ -4,7 +4,7 @@ import { BEATS_PER_BAR, canReplace, clipEnd, clipsInRange, loopBeats, makeClip, 
 import { ContextMenu, type MenuEntry } from '../components/ContextMenu'
 import {
   clipboardSample, copySelection, cutSelection, deleteSelection, duplicateSelection, hasClipboard, pasteAt, removeFades, sectionDuplicate, sectionRemove, sectionsJoin,
-  changeBass, hasBass, newClipBassline, pitchSelection, replaceWith, revealInFinder, shiftSelection, showInLibrary, splitSelectionAt, stepBass, swapForSimilar,
+  canOctave, changeBass, hasBass, newClipBassline, octaveSelection, pitchSelection, replaceWith, revealInFinder, shiftSelection, showInLibrary, splitSelectionAt, stepBass, swapForSimilar,
 } from './commands'
 import { CATEGORY_LABELS } from '../lib/format'
 import { MAX_PX_PER_BEAT, MIN_PX_PER_BEAT, useArrange } from '../store/arrange'
@@ -557,12 +557,15 @@ export function Timeline({ onMarkerEdit }: { onMarkerEdit: (m: Marker, x: number
             { label: 'Edit notes…', title: 'Piano roll: changes every clip of this bassline', onClick: () => st.openEditor(selClips.find((k) => k.type === 'audio' && k.bass && (k.bass.role ?? 'bass') === 'bass')!.id) },
             { label: 'Transpose up a semitone', onClick: () => void changeBass('Transpose bass', (b) => ({ ...b, transpose: Math.min(24, b.transpose + 1) })) },
             { label: 'Transpose down a semitone', onClick: () => void changeBass('Transpose bass', (b) => ({ ...b, transpose: Math.max(-24, b.transpose - 1) })) },
-            { label: 'Octave up', onClick: () => void changeBass('Transpose bass', (b) => ({ ...b, transpose: Math.min(24, b.transpose + 12) })) },
-            { label: 'Octave down', onClick: () => void changeBass('Transpose bass', (b) => ({ ...b, transpose: Math.max(-24, b.transpose - 12) })) },
             { label: 'Next bass patch', title: 'From the Serum patch pool', onClick: () => void stepBass('patch', 1) },
             { label: 'Previous bass patch', onClick: () => void stepBass('patch', -1) },
             { label: 'Random bass patch', onClick: () => void stepBass('patch', 'random') },
             { label: 'New bassline', title: 'Written from what your MIDI basslines have in common, in the same key', onClick: () => void newClipBassline() },
+            'separator' as const,
+          ] : []),
+          ...(selClips.some(canOctave) ? [
+            { label: 'Octave up', shortcut: '⇧↑', title: 'The melodic clips in the selection (bass, pad, piano, strings, stabs, drop hits)', onClick: () => octaveSelection(1) },
+            { label: 'Octave down', shortcut: '⇧↓', onClick: () => octaveSelection(-1) },
             'separator' as const,
           ] : []),
           ...(selClips.some((k) => !(k.type === 'audio' && k.bass)) ? [

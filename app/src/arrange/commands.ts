@@ -184,6 +184,54 @@ export function pitchSelection(semitones: 1 | -1 | null): void {
   }, { coalesce: 'pitch' })
 }
 
+/**
+ * Rendered parts that move by octaves: their notes are moved and the part rendered again. Not a
+ * music loop (moved at most 3 st into the key), a vocal, an ambience bed or an older drone.
+ */
+const OCTAVE_ROLES = new Set(['bass', 'piano', 'pad', 'keys', 'stab', 'strings'])
+/** Samples that move by octaves: chord stabs, drop hits and other melodic samples (played faster or slower). */
+const OCTAVE_CATEGORIES = new Set(['chord_stab', 'disco_hit', 'melodic'])
+/** How far either way a part or a sample can move (semitones; the render's limit). */
+const OCTAVE_LIMIT = 24
+
+/** Whether a clip is melodic and can move an octave (SCOPE.md §6.4). */
+export function canOctave(c: Clip): boolean {
+  if (c.type === 'audio' && c.bass) return OCTAVE_ROLES.has(c.bass.role ?? 'bass')
+  return OCTAVE_CATEGORIES.has(c.sample.category)
+}
+
+/**
+ * ⇧↑ / ⇧↓ / right-click: the selected melodic clips an octave up or down. A rendered part (bass,
+ * pad, piano, strings) plays its notes 12 st higher or lower, rendered again; a sample (a chord
+ * stab, a drop hit) is pitched 12 st like a sampler. Drums and FX in the selection stay; a clip
+ * already as far as it goes stays too.
+ */
+export function octaveSelection(dir: 1 | -1): number {
+  const st = useProject.getState()
+  const bpm = st.project.bpm
+  const ok = (v: number) => Math.abs(v + 12 * dir) <= OCTAVE_LIMIT
+  const ids = new Set(selectedClips().filter((c) => canOctave(c)
+    && ok(c.type === 'audio' && c.bass ? c.bass.transpose : c.pitch ?? 0)).map((c) => c.id))
+  if (!ids.size) return 0
+  st.edit(dir > 0 ? 'Octave up' : 'Octave down', (d) => {
+    for (const c of d.clips) {
+      if (!ids.has(c.id)) continue
+      if (c.type === 'audio' && c.bass) {
+        c.bass.transpose += 12 * dir
+        c.sample.relPath = bassPath(c.bass, bpm)
+      } else {
+        const v = (c.pitch ?? 0) + 12 * dir
+        if (v) c.pitch = v
+        else delete c.pitch
+      }
+    }
+  })
+  const rendered = useProject.getState().project.clips.filter((c) => ids.has(c.id) && c.type === 'audio' && c.bass)
+  if (rendered.length) reload(rendered.map((c) => c.id))
+  else preload()
+  return ids.size
+}
+
 /** S / right-click: split the selected clips that contain `beat` there. */
 export function splitSelectionAt(beat: number): void {
   const st = useProject.getState()

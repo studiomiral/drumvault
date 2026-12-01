@@ -19,7 +19,7 @@ import type { Marker } from '../types/project'
 import { BEATS_PER_BAR } from '../lib/project'
 import { GENRE_LABELS } from '../lib/format'
 import { DEFAULT_GENRE } from '../types/engine'
-import { deleteSelection, duplicateSelection, shiftSelection, splitSelectionAt } from '../arrange/commands'
+import { deleteSelection, duplicateSelection, octaveSelection, shiftSelection, splitSelectionAt } from '../arrange/commands'
 
 /**
  * Create (SCOPE.md §6.6): make tracks (G), cycle through them (← →), and change what you like on
@@ -73,6 +73,10 @@ export function CreateView() {
         st.edit('Toggle loop', (d) => {
           d.loop.enabled = !d.loop.enabled
         }, { keepScratch: true })
+      } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.shiftKey && !e.altKey && st.selection.length && !st.editingClip) {
+        // (With the piano roll open, ⇧↑/⇧↓ move its notes instead.)
+        e.preventDefault()
+        octaveSelection(e.key === 'ArrowUp' ? 1 : -1)
       } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.shiftKey && st.selection.length) {
         e.preventDefault()
         shiftSelection(e.key === 'ArrowLeft' ? -1 : 1)
