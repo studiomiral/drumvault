@@ -352,8 +352,9 @@ const drops1 = (sections: Section[]) => sections.filter((s) => s.kind === 'drop'
 
 /**
  * The breakdown layer (SCOPE.md §6.7b): a pad's filter opens to `PAD_OPEN_HZ`, a reese's to
- * `PAD_REESE_OPEN_HZ` (it starts an octave lower); the layer swells in over `PAD_FADE_BARS` and
- * rises `PAD_RISE_DB` into the next part.
+ * `PAD_REESE_OPEN_HZ` (it starts an octave lower); the layer comes in at once (no fade: its filter
+ * and level make the swell), rises `PAD_RISE_DB` into the next part and fades out over
+ * `PAD_FADE_BARS` where nothing comes after it.
  */
 const PAD_OPEN_HZ = 7000
 const PAD_REESE_OPEN_HZ = 1800
@@ -2894,7 +2895,7 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
       lanes.add('pad', {
         sample, start: a * BEATS_PER_BAR, length: (z - a) * BEATS_PER_BAR, bass: render,
         filter: { type: 'lowpass', from, to: rises ? to : null, q: 0.8 },
-        fadeIn: Math.min(PAD_FADE_BARS, (z - a) / 4) * BEATS_PER_BAR, fadeOut: (rises ? 0.5 : Math.min(PAD_FADE_BARS, (z - a) / 4)) * BEATS_PER_BAR,
+        fadeOut: (rises ? 0.5 : Math.min(PAD_FADE_BARS, (z - a) / 4)) * BEATS_PER_BAR,
         ...(rises ? { gainDb: -PAD_RISE_DB - under, gainTo: -under } : { gainDb: -PAD_RISE_DB / 2 - under }),
       })
       padBreaks++

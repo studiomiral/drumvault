@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bassPath, clipSounds, eventsInRange, fadeAt, fadeBreakpoints, kickHits, metronomeTicks, sampleBpm, SEAM_XFADE_S, soundPath, tempoMode, tempoPath, verbSend } from '../src/audio/schedule'
+import { bassPath, clipSounds, CUT_RELEASE_S, eventsInRange, fadeAt, fadeBreakpoints, kickHits, metronomeTicks, sampleBpm, SEAM_XFADE_S, soundPath, tempoMode, tempoPath, verbSend } from '../src/audio/schedule'
 import { bassNotes, notesMidi } from '../src/lib/midi'
 import { newProject, splitClip } from '../src/lib/project'
 import type { AudioClip, PatternClip, Project, SampleRef, Velocity } from '../src/types/project'
@@ -41,6 +41,24 @@ describe('audio clips', () => {
       expect(e.offset / BEAT).toBeCloseTo(want[i][1], 9)
       expect(e.duration! / BEAT).toBeCloseTo(want[i][2], 9)
     })
+  })
+
+  it('fades a loop out over a few ms where its clip stops, mid-loop or at the loop end', () => {
+    const ev = eventsInRange(project([audio(4, 20)]), 0, 1000)
+    expect(ev.map((e) => e.release)).toEqual([undefined, undefined, CUT_RELEASE_S])
+    expect(eventsInRange(project([audio(0, 16)]), 0, 1000).map((e) => e.release)).toEqual([undefined, CUT_RELEASE_S])
+    // Played on from the same point (picked up mid-clip) it still fades at the end.
+    expect(eventsInRange(project([audio(0, 20)]), 17 * BEAT, 1000, { includeOngoing: true }).map((e) => e.release)).toEqual([CUT_RELEASE_S])
+  })
+
+  it('leaves no dip where the next clip plays the same loop straight on (a split)', () => {
+    const [a, b] = splitClip(audio(0, 20), 10)!
+    const ev = eventsInRange(project([a, { ...b, id: 'b' }]), 0, 1000)
+    expect(ev.filter((e) => e.release).map((e) => (e.start + e.duration!) / BEAT)).toEqual([expect.closeTo(20, 9)])
+    // Another loop, or the same one from its start again, after it: the first fades out.
+    const restart = { ...audio(10, 10), id: 'r' }
+    const cut = eventsInRange(project([audio(0, 10), restart]), 0, 1000)
+    expect(cut.filter((e) => e.release).map((e) => (e.start + e.duration!) / BEAT)).toEqual([10, 20].map((x) => expect.closeTo(x, 9)))
   })
 
   it('applies clip gain', () => {

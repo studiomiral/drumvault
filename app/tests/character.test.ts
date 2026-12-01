@@ -199,7 +199,8 @@ describe('the breakdown layer: a pad or a reese', () => {
         const gap = g.sections[g.sections.indexOf(s) + 1]?.kind === 'drop' && g.rules.dropIn != null && g.rules.dropIn !== 'straight' ? Number(g.rules.dropInBeats) : 2
         expect(end).toBeGreaterThanOrEqual((s.start + s.bars) * 4 - Math.max(2, gap))
         expect(end).toBeLessThanOrEqual((s.start + s.bars) * 4)
-        expect(cs[0].fadeIn).toBeGreaterThan(0)
+        // It comes in at once: its filter and level make the swell, no fade.
+        expect(cs[0].fadeIn).toBeUndefined()
       }
       for (const c of padClips(g)) {
         expect(g.sections.some((x) => x.kind === 'break' && c.start >= x.start * 4 && c.start < (x.start + x.bars) * 4)).toBe(true)

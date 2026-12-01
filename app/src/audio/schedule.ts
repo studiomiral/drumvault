@@ -32,7 +32,7 @@ export interface ScheduledEvent {
   fade?: EventFade
   /** A 16th slice of a loop played at another tempo: tiny fades at both ends against clicks. */
   declick?: boolean
-  /** A gated hit: it fades out over its last this many seconds. */
+  /** A gated hit, or a loop cut off at its clip's end: it fades out over its last this many seconds. */
   release?: number
   /**
    * A repetition of a seamless rendered loop (a bass line, stab, pad…): it fades in over this many
@@ -51,6 +51,12 @@ export const ECHO_FEEDBACK = 0.42
 /** A gated hit fades out over this share of its length, at most this long (seconds). */
 const GATE_RELEASE_SHARE = 0.3
 const GATE_RELEASE_MAX_S = 0.06
+/**
+ * A loop clip that ends mid-wave (cut off inside the loop, or at its end with nothing after it:
+ * loops have no end fades) fades out over its last this many seconds, against a click. Not where
+ * the same loop plays straight on in the next clip (a split): a dip there would click itself.
+ */
+export const CUT_RELEASE_S = 0.004
 
 /**
  * Crossfade (seconds) between repetitions of a seamless rendered loop. A sustained bass is
@@ -191,10 +197,18 @@ const SLICE = 1 / 4
 /** Events whose start lies in [from, to) (seconds), ordered by start time. */
 export function eventsInRange(project: Project, from: number, to: number, opts: ScheduleOptions = {}): ScheduledEvent[] {
   const out: ScheduledEvent[] = []
+  const starts = new Map<string, AudioClip[]>()
+  for (const c of project.clips) {
+    if (c.type !== 'audio') continue
+    const k = `${c.laneId}|${Math.round(c.start * 960)}`
+    starts.set(k, [...(starts.get(k) ?? []), c])
+  }
   for (const clip of project.clips) {
     if (opts.laneIds && !opts.laneIds.has(clip.laneId)) continue
-    if (clip.type === 'audio') audioEvents(clip, project.bpm, from, to, !!opts.includeOngoing, out)
-    else patternEvents(clip, project.bpm, from, to, out)
+    if (clip.type === 'audio') {
+      const next = starts.get(`${clip.laneId}|${Math.round(clipEnd(clip) * 960)}`) ?? []
+      audioEvents(clip, project.bpm, from, to, !!opts.includeOngoing, out, !next.some((n) => playsOn(clip, n)))
+    } else patternEvents(clip, project.bpm, from, to, out)
   }
   return out.sort((a, b) => a.start - b.start)
 }
@@ -273,12 +287,21 @@ function push(out: ScheduledEvent[], clip: Clip, bpm: number, start: number, off
   }
 }
 
+/** Whether `b` plays `a`'s loop straight on from where `a` ends (as a split leaves it). */
+function playsOn(a: AudioClip, b: AudioClip): boolean {
+  if (b === a || b.sample.relPath !== a.sample.relPath || (b.pitch ?? 0) !== (a.pitch ?? 0) || !!b.bass !== !!a.bass) return false
+  const L = loopBeats(a)
+  const d = (((b.trimBeats - a.trimBeats - a.length) % L) + L) % L
+  return Math.min(d, L - d) < 1e-6
+}
+
 /**
  * An audio clip plays its loop from `trimBeats`, wrapping back to the loop start every
  * loop length, until the clip ends (possibly mid-loop). Each repetition is its own event
  * anchored to the grid.
  */
-function audioEvents(clip: AudioClip, bpm: number, from: number, to: number, ongoing: boolean, out: ScheduledEvent[]): void {
+function audioEvents(clip: AudioClip, bpm: number, from: number, to: number, ongoing: boolean, out: ScheduledEvent[],
+                     fadeEnd = true): void {
   const L = loopBeats(clip)
   const trim = ((clip.trimBeats % L) + L) % L
   const end = clipEnd(clip)
@@ -327,7 +350,10 @@ function audioEvents(clip: AudioClip, bpm: number, from: number, to: number, ong
     // Native or stretched: the file runs at the project tempo, one event per repetition.
     const startSec = beatToSec(s, bpm)
     const durSec = beatToSec(e - s, bpm)
-    push(out, clip, bpm, startSec, beatToSec(off, bpm), durSec, gain, from, to, ongoing, durSec, rel, seamless ? { crossfade: SEAM_XFADE_S } : {})
+    // The clip's last repetition: a short fade where it stops (a seamless part crossfades instead).
+    const cut = fadeEnd && e >= end - EPS && durSec > CUT_RELEASE_S
+    push(out, clip, bpm, startSec, beatToSec(off, bpm), durSec, gain, from, to, ongoing, durSec, rel,
+      seamless ? { crossfade: SEAM_XFADE_S } : cut ? { release: CUT_RELEASE_S } : {})
   }
 }
 
