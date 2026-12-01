@@ -109,3 +109,26 @@ export function removeSection(p: Project, id: string): boolean {
   p.lengthBars = Math.max(1, Math.ceil((p.lengthBars * BEATS_PER_BAR - removed) / BEATS_PER_BAR - EPS))
   return true
 }
+
+/**
+ * Sections joined into one, from the first to the last of them (any in between with them), named
+ * as the first. The clips stay as they are; a generated track's sections are joined alike.
+ * Returns the joined marker's id.
+ */
+export function joinSections(p: Project, ids: string[]): string | null {
+  const picked = p.markers.filter((m) => ids.includes(m.id)).sort((a, b) => a.start - b.start)
+  if (picked.length < 2) return null
+  const first = picked[0]
+  const end = Math.max(...picked.map((m) => m.end))
+  const s = p.generation?.sections ?? []
+  const from = s.findIndex((x) => x.start * BEATS_PER_BAR === first.start)
+  const to = s.findIndex((x) => (x.start + x.bars) * BEATS_PER_BAR === end)
+  p.markers = p.markers.filter((m) => m === first || m.start < first.start || m.end > end)
+  first.end = end
+  renumber(p.markers)
+  if (p.generation && from >= 0 && to >= from) {
+    const joined = { ...s[from], bars: s.slice(from, to + 1).reduce((n, x) => n + x.bars, 0) }
+    p.generation.sections = layout([...s.slice(0, from), joined, ...s.slice(to + 1)]) as Section[]
+  }
+  return first.id
+}

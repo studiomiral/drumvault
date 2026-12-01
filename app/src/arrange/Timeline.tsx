@@ -3,7 +3,7 @@ import { playback } from '../audio/engine'
 import { BEATS_PER_BAR, canReplace, clipEnd, clipsInRange, loopBeats, makeClip, makeLane, makeMarker, nextMarkerName, snap, uid } from '../lib/project'
 import { ContextMenu, type MenuEntry } from '../components/ContextMenu'
 import {
-  clipboardSample, copySelection, cutSelection, deleteSelection, duplicateSelection, hasClipboard, pasteAt, removeFades, sectionDuplicate, sectionRemove,
+  clipboardSample, copySelection, cutSelection, deleteSelection, duplicateSelection, hasClipboard, pasteAt, removeFades, sectionDuplicate, sectionRemove, sectionsJoin,
   changeBass, hasBass, newClipBassline, pitchSelection, replaceWith, revealInFinder, shiftSelection, showInLibrary, splitSelectionAt, stepBass, swapForSimilar,
 } from './commands'
 import { CATEGORY_LABELS } from '../lib/format'
@@ -44,6 +44,7 @@ export function Timeline({ onMarkerEdit }: { onMarkerEdit: (m: Marker, x: number
   const selection = useProject((s) => s.selection)
   const editing = useProject((s) => s.editingClip)
   const selectedMarker = useProject((s) => s.selectedMarker)
+  const markerSelection = useProject((s) => s.markerSelection)
   const { pxPerBeat: px, scrollX: sx, scrollY: sy, missing, setView } = useArrange()
 
   const wrap = useRef<HTMLDivElement>(null)
@@ -117,9 +118,9 @@ export function Timeline({ onMarkerEdit }: { onMarkerEdit: (m: Marker, x: number
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     drawBase(g, {
       project, boxes, width: size.w, height: size.h, px, sx, clips, ghosts, selection: selSet, editing,
-      selectedMarker, missing, loop: loopPreview ?? project.loop, markers,
+      selectedMarker, markerSelection, missing, loop: loopPreview ?? project.loop, markers,
     })
-  }, [project, boxes, size, px, sx, clips, ghosts, selSet, editing, selectedMarker, missing, loopPreview, markers, peaksVersion])
+  }, [project, boxes, size, px, sx, clips, ghosts, selSet, editing, selectedMarker, markerSelection, missing, loopPreview, markers, peaksVersion])
 
   const drawOver = useCallback(() => {
     const c = over.current
@@ -233,6 +234,14 @@ export function Timeline({ onMarkerEdit }: { onMarkerEdit: (m: Marker, x: number
     const beat = xToBeat(x, px, sx)
     if (y < MARKER_H) {
       const hit = markerAt(x)
+      if (hit && e.shiftKey && st.markerSelection.length) {
+        // ⇧-click: another section added to the selection (to join them), its clips with it.
+        st.toggleMarker(hit.marker.id)
+        const now = useProject.getState().markerSelection
+        const ids = project.markers.filter((m) => now.includes(m.id)).flatMap((m) => clipsInRange(project.clips, m.start, m.end).map((c) => c.id))
+        useProject.setState({ selection: [...new Set(ids)] })
+        return
+      }
       if (hit) {
         st.select(clipsInRange(project.clips, hit.marker.start, hit.marker.end).map((c) => c.id))
         st.selectMarker(hit.marker.id)
@@ -495,9 +504,15 @@ export function Timeline({ onMarkerEdit }: { onMarkerEdit: (m: Marker, x: number
       const hit = markerAt(x)
       if (!hit) return
       const m = hit.marker
-      st.select(clipsInRange(project.clips, m.start, m.end).map((c) => c.id))
-      st.selectMarker(m.id)
+      // Right-click on one of several selected sections keeps them selected (to join them).
+      const joining = st.markerSelection.length > 1 && st.markerSelection.includes(m.id)
+      if (!joining) {
+        st.select(clipsInRange(project.clips, m.start, m.end).map((c) => c.id))
+        st.selectMarker(m.id)
+      }
+      const joinIds = joining ? st.markerSelection : []
       items = [
+        ...(joining ? [{ label: `Join ${joinIds.length} sections`, title: 'One section from the first to the last, named as the first', onClick: () => sectionsJoin(joinIds) }, 'separator' as const] : []),
         { label: 'Rename section…', onClick: () => onMarkerEdit(m, beatToX(m.start, px, sx)) },
         { label: 'Duplicate section', shortcut: '⌘D', title: 'A copy right after it; the rest of the track moves later', onClick: () => sectionDuplicate(m.id) },
         { label: 'Loop this section', onClick: () => st.edit('Set loop', (d) => {

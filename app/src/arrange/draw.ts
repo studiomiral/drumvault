@@ -39,6 +39,8 @@ export interface BaseInput {
   selection: Set<string>
   editing: string | null
   selectedMarker: string | null
+  /** Every selected section marker (several with ⇧-click). */
+  markerSelection: string[]
   missing: Set<string>
   loop: LoopRegion              // display loop (with drag preview)
   markers: Marker[]             // display markers (with drag preview)
@@ -108,8 +110,7 @@ export function drawBase(g: CanvasRenderingContext2D, d: BaseInput): void {
   }
 
   // Selected section, loop region and the area after the project end.
-  const sel = d.markers.find((m) => m.id === d.selectedMarker)
-  if (sel) {
+  for (const sel of d.markers.filter((m) => m.id === d.selectedMarker || d.markerSelection.includes(m.id))) {
     g.fillStyle = `${sel.color}12`
     g.fillRect(beatToX(sel.start, px, sx), TOP, (sel.end - sel.start) * px, lanesBottom - TOP)
   }
@@ -142,7 +143,7 @@ export function drawBase(g: CanvasRenderingContext2D, d: BaseInput): void {
     const x0 = beatToX(m.start, px, sx)
     const x1 = beatToX(m.end, px, sx)
     if (x1 < 0 || x0 > W) continue
-    const selected = m.id === d.selectedMarker
+    const selected = m.id === d.selectedMarker || d.markerSelection.includes(m.id)
     g.fillStyle = selected ? `${m.color}40` : `${m.color}22`
     roundRect(g, x0 + 1, 3, Math.max(2, x1 - x0 - 2), MARKER_H - 6, 4)
     g.fill()

@@ -35,6 +35,8 @@ export interface ProjectState {
   future: Command[]
   selection: string[]          // clip ids
   selectedMarker: string | null
+  /** Every selected section marker (⇧-click adds one), the last clicked `selectedMarker`. */
+  markerSelection: string[]
   editingClip: string | null   // pattern clip open in the step editor
 
   edit(label: string, recipe: (draft: Draft<Project>) => void, opts?: { coalesce?: string; keepScratch?: boolean }): void
@@ -46,6 +48,8 @@ export interface ProjectState {
   markSaved(file: string): void
   select(ids: string[]): void
   selectMarker(id: string | null): void
+  /** ⇧-click: a section marker added to (or taken out of) the marker selection. */
+  toggleMarker(id: string): void
   openEditor(id: string | null): void
 }
 
@@ -58,6 +62,7 @@ export const useProject = create<ProjectState>((set, get) => ({
   future: [],
   selection: [],
   selectedMarker: null,
+  markerSelection: [],
   editingClip: null,
 
   edit(label, recipe, opts = {}) {
@@ -96,7 +101,7 @@ export const useProject = create<ProjectState>((set, get) => ({
   load(project, file, opts = {}) {
     set({
       project, file, dirty: false, scratch: !!opts.scratch, past: opts.past ?? [], future: opts.future ?? [],
-      selection: [], selectedMarker: null, editingClip: null,
+      selection: [], selectedMarker: null, markerSelection: [], editingClip: null,
     })
   },
 
@@ -108,8 +113,13 @@ export const useProject = create<ProjectState>((set, get) => ({
     set({ file, dirty: false })
   },
 
-  select: (selection) => set({ selection, selectedMarker: null }),
-  selectMarker: (selectedMarker) => set({ selectedMarker }),
+  select: (selection) => set({ selection, selectedMarker: null, markerSelection: [] }),
+  selectMarker: (selectedMarker) => set({ selectedMarker, markerSelection: selectedMarker ? [selectedMarker] : [] }),
+  toggleMarker: (id) => {
+    const { markerSelection: was } = get()
+    const markerSelection = was.includes(id) ? was.filter((x) => x !== id) : [...was, id]
+    set({ markerSelection, selectedMarker: markerSelection.at(-1) ?? null })
+  },
   openEditor: (editingClip) => set({ editingClip }),
 }))
 
@@ -121,5 +131,7 @@ function prune(p: Project, s: ProjectState): Partial<ProjectState> {
     selection: selection.length === s.selection.length ? s.selection : selection,
     editingClip: s.editingClip && ids.has(s.editingClip) ? s.editingClip : null,
     selectedMarker: s.selectedMarker && p.markers.some((m) => m.id === s.selectedMarker) ? s.selectedMarker : null,
+    markerSelection: s.markerSelection.every((id) => p.markers.some((m) => m.id === id))
+      ? s.markerSelection : s.markerSelection.filter((id) => p.markers.some((m) => m.id === id)),
   }
 }

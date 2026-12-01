@@ -36,6 +36,7 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
       ['Double-click a pattern', 'Step editor (click cycles full → medium → soft → off)'],
       ['Double-click a bass clip', 'Piano roll: edits change every clip of that bassline'],
       ['Drag in the top band', 'Add a section marker; click it to select its clips'],
+      ['⇧-click a section marker', 'Add it to the selection; right-click to join the sections'],
       ['⌘-scroll / pinch', 'Zoom']],
   },
 ]

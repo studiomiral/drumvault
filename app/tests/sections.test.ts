@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest'
-import { duplicateSection, removeSection } from '../src/arrange/sections'
+import { describe, expect, it, vi } from 'vitest'
+
+// The commands play what changed; no audio here.
+vi.mock('../src/audio/engine', () => ({ playback: { preload: async () => {}, reloadClips: async () => {}, position: () => 0 } }))
+vi.mock('../src/api', () => ({ api: {} }))
+
+import { sectionDuplicate, sectionRemove, sectionsJoin } from '../src/arrange/commands'
+import { duplicateSection, joinSections, removeSection } from '../src/arrange/sections'
+import { useProject } from '../src/store/project'
 import { layout } from '../src/generate/structure'
 import { clipEnd, makeMarker, newProject, splitClip } from '../src/lib/project'
 import type { AudioClip, Clip, PatternClip, Project } from '../src/types/project'
@@ -92,5 +99,38 @@ describe('removeSection', () => {
     expect(p.clips[0]).toMatchObject({ start: 0, length: 160 })
     expect((p.clips[0] as PatternClip).steps[3]).toBe(3)
     expect(splitClip(hat, 32)![1]).toMatchObject({ steps: (p.clips[0] as PatternClip).steps })
+  })
+})
+
+describe('joinSections', () => {
+  it('makes one section from the first to the last, named as the first, the drops numbered again', () => {
+    const p = track()
+    const id = joinSections(p, [marker(p, 'Break').id, marker(p, 'Drop 1').id])!
+    expect(p.markers.map((m) => [m.name, m.start, m.end])).toEqual([['Intro', 0, 32], ['Drop 1', 32, 128], ['Drop 2', 128, 192]])
+    expect(p.markers.find((m) => m.id === id)!.name).toBe('Drop 1')
+    expect(p.generation!.sections.map((s) => [s.label, s.start, s.bars])).toEqual([['Intro', 0, 8], ['Drop 1', 8, 24], ['Drop 2', 32, 16]])
+    expect(p.clips).toHaveLength(4)
+  })
+})
+
+describe('section commands on the track on screen', () => {
+  it('duplicate, remove and join as one undoable edit each', () => {
+    useProject.getState().load(track(), null)
+    const st = () => useProject.getState()
+    sectionDuplicate(marker(st().project, 'Drop 1').id)
+    expect(st().project.markers.map((m) => m.name).sort()).toEqual(['Break', 'Drop 1', 'Drop 2', 'Drop 3', 'Intro'])
+    expect(st().project.lengthBars).toBe(64)
+    expect(st().selectedMarker).toBe(marker(st().project, 'Drop 2').id)
+    sectionsJoin([marker(st().project, 'Drop 1').id, marker(st().project, 'Drop 2').id])
+    expect([...st().project.markers].sort((a, b) => a.start - b.start).map((m) => [m.name, m.start, m.end]))
+      .toEqual([['Intro', 0, 32], ['Drop 1', 32, 160], ['Break', 160, 192], ['Drop 2', 192, 256]])
+    sectionRemove(marker(st().project, 'Break').id)
+    expect(st().project.lengthBars).toBe(56)
+    st().undo()
+    st().undo()
+    st().undo()
+    expect(st().project.markers.map((m) => m.name)).toEqual(['Intro', 'Drop 1', 'Break', 'Drop 2'])
+    expect(st().project.lengthBars).toBe(48)
+    expect(at(st().project)).toEqual(at(track()))
   })
 })
