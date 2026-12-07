@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BAND_HZ, bandPower, clipsTone, eqDb, eqLanes, eqSummary, loudnessChange, matchBands, referenceTones } from '../src/generate/eq'
+import { BAND_HZ, bandPower, clipsTone, eqDb, eqLanes, eqSummary, loudnessChange, matchBands, MUD_DB, MUD_HZ, referenceTones } from '../src/generate/eq'
 import { laneRole } from '../src/generate/generator'
 import type { SampleListItem, TrackArrangement } from '../src/types/api'
 import type { EqBand, Lane, PatternClip, Project, Velocity } from '../src/types/project'
@@ -95,5 +95,20 @@ describe('eq: the lanes of a generated track', () => {
     const bare = { bpm: 120, lanes: [lane('h', 'Hats')], clips: [pat('h', hat)] } as unknown as Project
     eqLanes(bare, by, [], [[0, 32]], laneRole)
     expect(bare.lanes[0].eq!.bands.map((b) => b.type)).toEqual(['highpass'])
+  })
+
+  it('dips the low mids of the held music (stabs, pads, piano, strings), not the drums', () => {
+    const chord = sample('chord.wav', 'chord_stab', tilt(-1))
+    const all = new Map([...by, [chord.rel_path, chord]])
+    const project = { bpm: 120, lanes: [lane('s', 'Stab'), lane('p', 'Pad'), lane('h', 'Hats')],
+                      clips: [pat('s', chord), pat('p', chord), pat('h', hat)] } as unknown as Project
+    eqLanes(project, all, [], [[0, 32]], laneRole)
+    const [s, p, h] = project.lanes
+    for (const l of [s, p]) {
+      expect(l.eq!.bands).toContainEqual({ type: 'peaking', freq: MUD_HZ, gainDb: MUD_DB, q: 1 })
+      // The makeup gives back what the dip takes.
+      expect(l.eq!.gainDb).toBeGreaterThan(0)
+    }
+    expect(h.eq!.bands.some((b) => b.type === 'peaking')).toBe(false)
   })
 })

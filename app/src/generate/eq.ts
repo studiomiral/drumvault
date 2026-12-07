@@ -224,6 +224,16 @@ export function loudnessChange(bands: EqBand[], tone: number[] | null): number {
   return before > 0 && after > 0 ? 10 * Math.log10(after / before) : 0
 }
 
+/**
+ * The held music (pads, stabs, piano, a music loop, strings) gets a broad dip in the low mids,
+ * where held chords pile up into mud under the kick and the bass: a cleaner, brighter mix. Not a
+ * reese (a pad playing one low note: a bass).
+ */
+const MUD_ROLES = new Set<Role>(['pad', 'stab', 'stab2', 'stab3', 'piano', 'music', 'strings'])
+export const MUD_HZ = 300
+export const MUD_DB = -2
+const MUD_Q = 1
+
 /** Layers carved for the lane they layer: a second hat, perc or top loop, the groove under the tops (clap layers are one sound). */
 const CARVED = new Set<Role>(['hats2', 'perc2', 'top2', 'top3', 'top4', 'groove'])
 /** A layer is carved when its tone is this much its main lane's (what they share, 0…1), by this much, this wide, between these. */
@@ -256,8 +266,8 @@ export function carveBand(main: number[] | null, layer: number[] | null): EqBand
 
 /**
  * Every generated lane's EQ (`Lane.eq`), or `only` these lanes': its low cut, its part's bands
- * towards the user's tracks (one set for all the lanes of a part, from their tone together), a
- * layer's dip for the lane it layers, and the makeup gain. A lane with nothing to do gets none.
+ * towards the user's tracks (one set for all the lanes of a part, from their tone together), the
+ * held music's mud dip, a layer's dip for the lane it layers, and the makeup gain. A lane with nothing to do gets none.
  */
 export function eqLanes(project: Project, samples: Map<string, SampleListItem>, arrangements: TrackArrangement[],
                         drops: [number, number][], roleOf: (laneName: string) => Role | undefined, only?: Set<string>): void {
@@ -287,6 +297,7 @@ export function eqLanes(project: Project, samples: Map<string, SampleListItem>, 
       ...(cut ? [{ type: 'highpass' as const, freq: cut, gainDb: 0, q: FLAT_Q_DB }] : []),
       ...bandsFor(GROUP[role] ?? role),
     ]
+    if (MUD_ROLES.has(role) && !low) bands.push({ type: 'peaking', freq: MUD_HZ, gainDb: MUD_DB, q: MUD_Q })
     if (CARVED.has(role)) {
       const main = project.lanes.find((l) => roles.get(l.id) === GROUP[role])
       const dip = main ? carveBand(clipsTone(clipsOf(main.id), samples, project.bpm, drops), clipsTone(clips, samples, project.bpm, drops)) : null

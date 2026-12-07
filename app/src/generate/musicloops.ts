@@ -37,7 +37,7 @@ export function musicFits(l: MusicLoopMeta, key: string | null, bpm: number): bo
 /**
  * The loop's colour in a track, so it never sounds as the sample does: a low cut (120–250 Hz), a
  * broad bell of 2–4 dB up or down somewhere between 300 Hz and 3 kHz, a high shelf of 2–3 dB up
- * or down, and a light saturation (2–6 dB of drive into a soft clip, gain matched). As BassRender.color.
+ * (never down: a dulled loop made the track darker), and a light saturation (2–6 dB of drive into a soft clip, gain matched). As BassRender.color.
  */
 export function drawColor(rng: Rng): number[] {
   const sign = () => (rng.chance(0.5) ? 1 : -1)
@@ -45,7 +45,7 @@ export function drawColor(rng: Rng): number[] {
   const bellHz = Math.round(300 * 10 ** (rng.next() * Math.log10(3000 / 300)))
   const bellDb = sign() * (2 + Math.round(rng.next() * 20) / 10)
   const q = 0.7 + Math.round(rng.next() * 5) / 10
-  const shelfDb = sign() * (2 + Math.round(rng.next() * 10) / 10)
+  const shelfDb = 2 + Math.round(rng.next() * 10) / 10
   const drive = 2 + Math.round(rng.next() * 40) / 10
   return [lowCut, bellHz, bellDb, q, shelfDb, drive]
 }

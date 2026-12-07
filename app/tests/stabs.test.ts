@@ -4,6 +4,7 @@ import { ECHO_BEATS, eventsInRange } from '../src/audio/schedule'
 import { CLAP_VS_KICK_DB, hitLoudness, levelLanes, STAB_UNDER_KICK_DB, STAB_VS_CLAP_DB, STAB_VS_KICK_DB, type Balance } from '../src/generate/balance'
 import { refine, STAB_SHIFT } from '../src/generate/critic'
 import { hitPitch, hitSample } from '../src/generate/disco'
+import { MUD_DB, MUD_HZ } from '../src/generate/eq'
 import { generate, laneRole, setTrackRule, type GenerateOptions, type Generation } from '../src/generate/generator'
 import { CHOICES } from '../src/generate/choices'
 import { Rng } from '../src/generate/rng'
@@ -692,8 +693,10 @@ describe('one stab loop in a generated track', () => {
     expect(gens.some((g) => g.choices.some((c) => /loop's last hit \+2 st|last hit of every bar \+2 st/.test(c)))).toBe(true)
   })
 
-  it('keeps the stabs\' own tone: a low cut, no bands moving it to the references\' pads', () => {
-    for (const g of gens) for (const l of stabLanes(g)) for (const b of l.eq?.bands ?? []) expect(b.type).toBe('highpass')
+  it('keeps the stabs\' own tone: a low cut and the low-mid mud dip, no bands moving it to the references\' pads', () => {
+    for (const g of gens) for (const l of stabLanes(g)) for (const b of l.eq?.bands ?? []) {
+      if (b.type !== 'highpass') expect(b).toMatchObject({ type: 'peaking', freq: MUD_HZ, gainDb: MUD_DB })
+    }
   })
 
   it('leaves a track made before the loop as it was: its stabs taking turns, no announcement', () => {
