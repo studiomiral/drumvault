@@ -22,7 +22,7 @@ import numpy as np
 from scipy import signal
 
 from . import key as keymod, normalize, stretch, zipio
-from .audioutil import load, resample, write_wav
+from .audioutil import high_shelf, load, resample, write_wav
 from .config import Settings, Thresholds
 from .samples import name_key
 from .splice import name_bpm
@@ -171,18 +171,6 @@ def _peaking(f0: float, db: float, q: float, sr: int) -> tuple[np.ndarray, np.nd
     return b / a[0], a / a[0]
 
 
-def _high_shelf(f0: float, db: float, sr: int) -> tuple[np.ndarray, np.ndarray]:
-    """RBJ high shelf, slope 1."""
-    A = 10 ** (db / 40)
-    w = 2 * np.pi * f0 / sr
-    al = np.sin(w) / 2 * np.sqrt(2)
-    c = np.cos(w)
-    b = np.array([A * ((A + 1) + (A - 1) * c + 2 * np.sqrt(A) * al), -2 * A * ((A - 1) + (A + 1) * c),
-                  A * ((A + 1) + (A - 1) * c - 2 * np.sqrt(A) * al)])
-    a = np.array([(A + 1) - (A - 1) * c + 2 * np.sqrt(A) * al, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - 2 * np.sqrt(A) * al])
-    return b / a[0], a / a[0]
-
-
 def clamp_color(color: list[float] | None, th: Thresholds) -> tuple[float, float, float, float, float, float] | None:
     """[low cut Hz, bell Hz, bell dB, bell Q, shelf dB, drive dB] within the thresholds; None: none."""
     if not color or len(color) < 6:
@@ -199,7 +187,7 @@ def colour(x: np.ndarray, sr: int, color: tuple[float, float, float, float, floa
     y = signal.sosfilt(signal.butter(2, lo, btype="highpass", fs=sr, output="sos"), x, axis=0)
     b, a = _peaking(bell_hz, bell_db, q, sr)
     y = signal.lfilter(b, a, y, axis=0)
-    b, a = _high_shelf(min(th.music_shelf_hz, sr * 0.45), shelf_db, sr)
+    b, a = high_shelf(min(th.music_shelf_hz, sr * 0.45), shelf_db, sr)
     y = signal.lfilter(b, a, y, axis=0)
     if drive > 0:
         peak = float(np.max(np.abs(y))) or 1.0

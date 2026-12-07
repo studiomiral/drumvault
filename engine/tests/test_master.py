@@ -13,7 +13,7 @@ import pytest
 import soundfile as sf
 
 from drumvault_engine.config import Settings
-from drumvault_engine.master import (MasterError, integrated_lufs, juce_b64_decode, juce_b64_encode, master_mixdown,
+from drumvault_engine.master import (MasterError, air, integrated_lufs, juce_b64_decode, juce_b64_encode, master_mixdown,
                                      max_short_term_lufs, set_ozone_state_bool, solve_gain)
 from drumvault_engine.mixprofile import true_peak_db
 
@@ -29,6 +29,17 @@ def club_mix(seconds: float = 20.0, level: float = 0.25) -> np.ndarray:
     pad = 0.3 * sum(np.sin(2 * np.pi * f * t) for f in (220, 277.2, 329.6)) / 3
     mono = level * (kick + pad)
     return np.stack([mono, mono * 0.9], axis=1).astype(np.float32)
+
+
+def test_gives_the_mixdown_some_air_before_ozone():
+    th = Settings().thresholds
+    t = np.arange(SR) / SR
+    gain_db = lambda hz, thr: 20 * np.log10(np.std(air(np.stack([np.sin(2 * np.pi * hz * t)] * 2, axis=1), SR, thr)[SR // 2:, 0])
+                                            / np.std(np.sin(2 * np.pi * hz * t)[SR // 2:]))
+    assert gain_db(16000, th) == pytest.approx(th.master_air_db, abs=0.3)   # the air lifted
+    assert abs(gain_db(200, th)) < 0.05                                       # the body left alone
+    from dataclasses import replace
+    assert abs(gain_db(16000, replace(th, master_air_db=0.0))) < 1e-6        # switched off: as it was
 
 
 def test_solves_a_limiters_gain_to_the_target():

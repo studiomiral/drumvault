@@ -3,7 +3,7 @@ Tracks takes it: its drops (the loudest short-term loudness) on the target (`mas
 the limiter's ceiling at `master_ceiling_db`, held between the samples too (`master_true_peak`).
 
 The basic chain: the mixdown is first brought to one level (`master_pre_lufs`), so the compressor
-works the same on every track; Ozone 11 Dynamics glues it gently (every band alike, RMS detection);
+works the same on every track, and given some air (a gentle high shelf, `master_air_*`); Ozone 11 Dynamics glues it gently (every band alike, RMS detection);
 the Ozone 11 Maximizer, with some soft clip, takes it the rest of the way. Its input gain is solved
 pass by pass until the result's loudest 3 s measure the target (short-term LUFS, BS.1770). Ozone
 is hosted like Serum (pedalboard), which compensates its look-ahead, so mastered.wav lines up with
@@ -83,6 +83,16 @@ def solve_gain(render: Callable[[float], np.ndarray], loudness: Callable[[np.nda
             g = (lo + hi) / 2
     assert best is not None
     return best[0], best[1], best[2], n
+
+
+def air(data: np.ndarray, sr: int, th: Thresholds) -> np.ndarray:
+    """(frames, channels) audio through the master's air: a gentle high shelf (`master_air_*`), as float32."""
+    if not th.master_air_db:
+        return data.astype(np.float32)
+    from scipy.signal import lfilter
+    from .audioutil import high_shelf
+    b, a = high_shelf(min(th.master_air_hz, sr * 0.45), th.master_air_db, sr)
+    return lfilter(b, a, data, axis=0).astype(np.float32)
 
 
 def _set(plugin, name: str, value) -> None:
@@ -224,7 +234,7 @@ def master_mixdown(settings: Settings, mix_path: str, out_path: str, fmt: str = 
     level = integrated_lufs(data, sr)
     if not np.isfinite(level):
         raise MasterError("silent", "The mixdown is silent")
-    x = np.ascontiguousarray((data * 10 ** ((th.master_pre_lufs - level) / 20)).T)
+    x = np.ascontiguousarray(air(data * 10 ** ((th.master_pre_lufs - level) / 20), sr, th).T)
 
     chain = _chain_for(settings)
 

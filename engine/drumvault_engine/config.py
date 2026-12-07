@@ -370,6 +370,8 @@ class Thresholds:
     master_tolerance_lu: float = 0.1        # the Maximizer's gain is solved until the result is this close
     master_max_passes: int = 10             # passes through the chain to get there
     master_pre_lufs: float = -14.0          # the mixdown is brought here first: the chain sees one level
+    master_air_hz: float = 10000.0          # a gentle high shelf on the mixdown before Ozone: air, a brighter master
+    master_air_db: float = 1.5              # (0: none)
     master_glue_threshold_db: float = -12.0  # the glue compressor (Ozone Dynamics), against that level
     master_glue_ratio: float = 1.5
     master_glue_attack_ms: float = 30.0

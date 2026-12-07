@@ -69,6 +69,18 @@ def rms_db(x: np.ndarray) -> float:
     return amp_to_db(float(np.sqrt(np.mean(np.square(x, dtype=np.float64)))))
 
 
+def high_shelf(f0: float, db: float, sr: int) -> tuple[np.ndarray, np.ndarray]:
+    """RBJ high shelf, slope 1: (b, a) for scipy's lfilter."""
+    A = 10 ** (db / 40)
+    w = 2 * np.pi * f0 / sr
+    al = np.sin(w) / 2 * np.sqrt(2)
+    c = np.cos(w)
+    b = np.array([A * ((A + 1) + (A - 1) * c + 2 * np.sqrt(A) * al), -2 * A * ((A - 1) + (A + 1) * c),
+                  A * ((A + 1) + (A - 1) * c - 2 * np.sqrt(A) * al)])
+    a = np.array([(A + 1) - (A - 1) * c + 2 * np.sqrt(A) * al, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - 2 * np.sqrt(A) * al])
+    return b / a[0], a / a[0]
+
+
 # K-weighting (ITU-R BS.1770, the weighting LUFS uses): a high shelf (+4 dB above ~1.5 kHz,
 # the head's effect) and a high-pass at ~38 Hz, as biquads for any sample rate.
 _K_SHELF = (4.0, 1 / np.sqrt(2), 1500.0)   # gain dB, Q, Hz
