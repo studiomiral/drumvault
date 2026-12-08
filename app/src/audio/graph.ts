@@ -11,7 +11,7 @@ import type { EqBand, Lane, Project } from '../types/project'
 import { BUS_NODE, COMP_NODE, DETECT_MS, type CompParams } from './compressor'
 import compWorkletUrl from './compressor.worklet.ts?worker&url'
 import { attachDucker, beefBands, beefTrimDb, createEnhance, dropEnhance, echoDuckParams, echoFeedback, echoSeconds, echoSend, enhancedComp, enhanceLevels, plateSend, renewTails, satCurve, satDrive, satMix, type EnhanceNodes } from './enhance'
-import { createEcho, createReverb, type Echo, type Reverb } from './reverb'
+import { createEcho, createReverb, type Echo, type Reverb, type ReverbKind } from './reverb'
 import { fadeAt, fadeBreakpoints, type ScheduledEvent } from './schedule'
 
 export interface LaneNodes {
@@ -23,9 +23,9 @@ export interface LaneNodes {
   eq: BiquadFilterNode[]
   /** The bands' shape the EQ nodes were made for (types in order), to rebuild only when it changes. */
   eqShape: string
-  /** The lane's reverb, made when a clip first sends to it: the hall, or a short room when `room` is set. */
+  /** The lane's reverb, made when a clip first sends to it, of the lane's kind (`laneVerbKind`). */
   verb?: Reverb
-  room?: boolean
+  verbKind?: ReverbKind
   /** The lane's delay, made when a clip first throws to it. */
   echo?: Echo
   /** The lane's compressor, after its EQ (made when the lane gets one; left in place, set to do nothing, when it goes). */
@@ -44,7 +44,7 @@ export interface LaneNodes {
 
 /** The lane's reverb (made on first use). */
 export function laneVerb(ctx: BaseAudioContext, nodes: LaneNodes): Reverb {
-  nodes.verb ??= createReverb(ctx, nodes.gain, nodes.room ? 'room' : 'hall')
+  nodes.verb ??= createReverb(ctx, nodes.gain, nodes.verbKind ?? 'hall')
   return nodes.verb
 }
 
@@ -82,10 +82,13 @@ export function createLaneNodes(ctx: BaseAudioContext, dest: AudioNode): LaneNod
   return { gain, duck, pan, eq: [], eqShape: '', out, dest }
 }
 
-/** Which reverb the lane sends to: a reverb made as the other kind is dropped (the next send makes the right one). */
-export function setLaneRoom(nodes: LaneNodes, room: boolean): void {
-  if (!!nodes.room === room) return
-  nodes.room = room
+/** The reverb a lane sends to: a plate, a short room, else the hall of the reverb builds. */
+export const laneVerbKind = (lane: Lane): ReverbKind => (lane.plate ? 'plate' : lane.room ? 'room' : 'hall')
+
+/** Which reverb the lane sends to: a reverb made as another kind is dropped (the next send makes the right one). */
+export function setLaneVerbKind(nodes: LaneNodes, kind: ReverbKind): void {
+  if ((nodes.verbKind ?? 'hall') === kind) return
+  nodes.verbKind = kind
   nodes.verb?.output.disconnect()
   nodes.verb = undefined
 }
@@ -375,7 +378,7 @@ export function applyLane(nodes: LaneNodes, lane: Lane, audible: boolean, bpm: n
   setLaneComp(nodes.gain.context, nodes, laneCompParams(lane, bpm))
   setLaneEnhance(nodes.gain.context, nodes, lane, bpm)
   setLaneMono(nodes.gain.context, nodes, lane.monoBelow)
-  setLaneRoom(nodes, !!lane.room)
+  setLaneVerbKind(nodes, laneVerbKind(lane))
   nodes.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, lane.pan)), at, 0.01)
 }
 

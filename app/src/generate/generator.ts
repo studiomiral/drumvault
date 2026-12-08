@@ -344,8 +344,11 @@ const PIANO_ANNOUNCE_DB = -8
 const PIANO_OUTRO_BARS = 8
 /** A long intro keeps this many bars clean of the piano (the DJ's), before announcing the drop. */
 const PIANO_INTRO_CLEAN = 16
-/** How far the piano ducks under the kick (it holds chords: less than a stab, which is all attack). */
-const PIANO_DUCK = 0.2
+/** How far the piano ducks under the kick (its chords ring: it moves with the kick, in the groove), and a music loop. */
+const PIANO_DUCK = 0.35
+const MUSIC_DUCK = 0.2
+/** The piano's send to its plate, all through (a dry piano sat on top of the track). */
+const PIANO_VERB = 0.22
 
 /** Whether a structure has one drop only. */
 const drops1 = (sections: Section[]) => sections.filter((s) => s.kind === 'drop').length === 1
@@ -1973,7 +1976,8 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
   const pianoBeats = (keysPart?.bars ?? 1) * BEATS_PER_BAR
   const pianoAt = (from: number, to: number, o: Partial<Segment> = {}, gapBeats = 0) => {
     if (keysPart && to > from) {
-      lanes.add(keysPart.role, { sample: keysPart.sample, start: from * 4, length: (to - from) * 4 - gapBeats, bass: keysPart.render, trim: (from * 4) % pianoBeats, ...o })
+      const verb = keysPart.role === 'piano' ? { verb: { from: PIANO_VERB, to: PIANO_VERB } } : {}
+      lanes.add(keysPart.role, { sample: keysPart.sample, start: from * 4, length: (to - from) * 4 - gapBeats, bass: keysPart.render, trim: (from * 4) % pianoBeats, ...verb, ...o })
     }
   }
   const pianoLp = (from: number, to: number | null): ClipFilter => ({ type: 'lowpass', from, to, q: 0.8 })
@@ -3300,10 +3304,14 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
       l.pan = pans[i] ?? 0
     })
   }
-  // The piano (or a music loop): in the room the stabs have, ducking a little under the kick.
+  // The piano in a plate, ducking under the kick; a music loop in the room the stabs have, ducking a little.
   for (const pianoLane of project.lanes.filter((x) => laneRole(x.name) === 'piano' || laneRole(x.name) === 'music')) {
-    pianoLane.room = true
-    pianoLane.duck = PIANO_DUCK
+    const piano = laneRole(pianoLane.name) === 'piano'
+    if (piano) {
+      pianoLane.plate = true
+      delete pianoLane.room
+    } else pianoLane.room = true
+    pianoLane.duck = piano ? PIANO_DUCK : MUSIC_DUCK
     pianoLane.duckBeats = STAB_DUCK_BEATS
   }
   // The low end in mono: the kick's and the bass's (a kick roll's and the impacts' too).

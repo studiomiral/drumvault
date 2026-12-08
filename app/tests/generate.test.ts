@@ -2927,12 +2927,17 @@ describe('generator: piano instead of stabs (SCOPE.md §6.9a)', () => {
     for (const g of loops) expect(g.piano!.kind).toBe('loop')
   })
 
-  it('balances the piano as the music part of the user\'s tracks, a lead over it, low-cut and compressed', () => {
+  it('balances the piano as the music part of the user\'s tracks (no lead boost), low-cut, in a plate, ducking under the kick', () => {
     for (const g of keyed.filter((x) => x.piano)) {
       const lane = g.project.lanes.find((l) => l.name === 'Piano')!
-      // The render plays at RENDER_LEVEL_DB (−17) in the drops: to the kick's level (−17.5) and the music part's (−8), plus the lead's 1.5.
-      expect(lane.levelDb).toBe(-7)
+      // The render plays at RENDER_LEVEL_DB (−17) in the drops: to the kick's level (−17.5) and the music part's (−8).
+      expect(lane.levelDb).toBe(-8.5)
       expect(lane.eq?.bands.some((b) => b.type === 'highpass' && b.freq === 150)).toBe(true)
+      expect(lane.plate).toBe(true)
+      expect(lane.room).toBeUndefined()
+      expect(lane.duck).toBe(0.35)
+      // Every piano clip sends to the plate.
+      for (const c of g.project.clips.filter((x) => x.laneId === lane.id)) expect(c.verb).toEqual({ from: 0.22, to: 0.22 })
     }
   })
 

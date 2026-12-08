@@ -6,7 +6,7 @@
 import { beatToSec, dbToGain } from '../lib/project'
 import type { Project } from '../types/project'
 import { buffers } from './context'
-import { createBusDetector, createLaneNodes, duckAt, laneCompParams, laneEqBands, laneGainDb, laneNeedsWorklet, loadComp, onBus, playEvent, setBusDetector, setLaneBus, setLaneComp, setLaneEnhance, setLaneEq, setLaneMono, setLaneRoom, type LaneNodes } from './graph'
+import { createBusDetector, createLaneNodes, duckAt, laneCompParams, laneEqBands, laneGainDb, laneNeedsWorklet, loadComp, onBus, playEvent, setBusDetector, setLaneBus, setLaneComp, setLaneEnhance, setLaneEq, setLaneMono, setLaneVerbKind, laneVerbKind, type LaneNodes } from './graph'
 import { duckRelease, eventsInRange, kickHits } from './schedule'
 import { ensureTempo } from './tempo'
 
@@ -48,7 +48,7 @@ async function playLanes(ctx: OfflineAudioContext, project: Project, ids: Set<st
     setLaneComp(ctx, n, laneCompParams(lane, project.bpm))
     setLaneEnhance(ctx, n, lane, project.bpm)
     setLaneMono(ctx, n, lane.monoBelow)
-    setLaneRoom(n, !!lane.room)
+    setLaneVerbKind(n, laneVerbKind(lane))
     n.pan.pan.value = Math.max(-1, Math.min(1, lane.pan))
     nodes.set(lane.id, n)
   }

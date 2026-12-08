@@ -1063,7 +1063,7 @@ def render_bass(settings: Settings, preset: str, midi_id: int, transpose: int, b
     loop_bars = int(bars or row["bars"])
     parts = [Note(s, l, max(0, min(127, int(p) + transpose)), int(v)) for s, l, p, v in source if s < loop_bars * 4]
     if groove:
-        parts = midimod.apply_groove(parts, groove)
+        parts = midimod.apply_groove(parts, groove, settings.thresholds.midi_groove_tolerance)
     sr = settings.output_sample_rate
     if sampled:
         # A Bass (or Piano) tab one-shot plays the line like a sampler (basssample.py): its own note

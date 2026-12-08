@@ -38,6 +38,8 @@ export interface Lane {
   monoBelow?: number
   /** The lane's reverb is a short room (what stabs sit in) instead of the hall of the reverb builds. */
   room?: boolean
+  /** The lane's reverb is a plate (bright, a second and a half: what the piano plays in); over `room`. */
+  plate?: boolean
   /**
    * The lane's level in the generated mix (SCOPE.md §6.6): dB that bring its samples to their
    * place in the balance, on top of `volumeDb` (the slider stays the producer's).

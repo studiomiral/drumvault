@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chordAt, chordName, chordOf, followBass, generatePiano, learnPiano, minorTonic, pianoMidi, type PianoPart } from '../src/generate/piano'
+import { chordAt, chordName, chordOf, chordTones, followBass, generatePiano, learnPiano, minorTonic, PIANO_FLOOR, pianoMidi, rightHand, SOUL_PARTS, soulful, type PianoPart } from '../src/generate/piano'
 import { Rng } from '../src/generate/rng'
 import type { MidiItem } from '../src/types/api'
 
@@ -47,33 +47,91 @@ describe('Piano (SCOPE.md §6.9a)', () => {
 
   it('writes a progression in the track key, each hit a chord of it, the same for the same seed', () => {
     const m = learnPiano([LOOP, PROG])!
-    const p = generatePiano(m, new Rng(7), { key: 'Dm', kind: 'progression' })!
+    const p = generatePiano(m, new Rng(7), { key: 'Dm', kind: 'progression', source: 'library' })!
     expect(p.kind).toBe('progression')
     expect(p.bars % 4).toBe(0)
     expect(p.chords[0].root).toBe(0)
-    expect(chordName(p.chords[0], 'Dm')).toBe('Dm')
+    // The example's Am made a richer minor chord on D.
+    expect(chordName(p.chords[0], 'Dm')).toMatch(/^Dm(7|9|11)$/)
     // Every note is a tone of the chord sounding there (or of the one it pushes into).
-    const tones = (c: { root: number; quality: string }) => {
-      const t = { min: [0, 3, 7], maj: [0, 4, 7], min7: [0, 3, 7, 10], dom7: [0, 4, 7, 10], maj7: [0, 4, 7, 11] }[c.quality] ?? [0, 4, 7]
-      return t.map((i) => (2 + c.root + i) % 12)
-    }
     for (const [s, , pitch] of p.notes) {
-      const ok = [chordAt(p.chords, p.bars, s), chordAt(p.chords, p.bars, s + 0.5)].some((c) => tones(c).includes(pitch % 12))
+      const ok = [chordAt(p.chords, p.bars, s), chordAt(p.chords, p.bars, s + 0.5)].some((c) => chordTones(c, 2).includes(pitch % 12))
       expect(ok).toBe(true)
     }
-    expect(generatePiano(m, new Rng(7), { key: 'Dm', kind: 'progression' })).toEqual(p)
+    expect(generatePiano(m, new Rng(7), { key: 'Dm', kind: 'progression', source: 'library' })).toEqual(p)
     // No key: no piano.
     expect(generatePiano(m, new Rng(7), { key: null })).toBeNull()
   })
 
   it('keeps a loop on the key: a minor chord on the minor tonic, in any key', () => {
     const m = learnPiano([LOOP])!
-    const minor = generatePiano(m, new Rng(3), { key: 'Fm' })!
+    const minor = generatePiano(m, new Rng(3), { key: 'Fm', source: 'library' })!
     expect(minor.kind).toBe('loop')
-    expect(chordName(minor.chords[0], 'Fm')).toBe('Fm7')
-    const major = generatePiano(m, new Rng(3), { key: 'C' })!
-    expect(chordName(major.chords[0], 'C')).toBe('Am7')
+    expect(chordName(minor.chords[0], 'Fm')).toMatch(/^Fm(7|9)$/)
+    const major = generatePiano(m, new Rng(3), { key: 'C', source: 'library' })!
+    expect(chordName(major.chords[0], 'C')).toMatch(/^Am(7|9)$/)
     expect(pianoMidi(major, 'C').role).toBe('piano')
+  })
+
+  it('leaves the library\'s left hand out, and plays nothing under C3', () => {
+    expect(rightHand([43, 55, 67, 70, 74])).toEqual([67, 70, 74])      // G2 and G3 under a Gm triad: the left hand
+    expect(rightHand([57, 60, 64, 67])).toEqual([57, 60, 64, 67])
+    // A progression played with a low left hand: the parts start at C3.
+    const low = midi(3, 'Left Hand', 4, TRIADS.flatMap((t, b) => [...chord(b * 4, 1.5, [t[0] - 24, t[0] - 12, ...t]), ...chord(b * 4 + 2.5, 1, [t[0] - 24, ...t])]))
+    const m = learnPiano([low])!
+    expect(m.register).toBeGreaterThanOrEqual(PIANO_FLOOR)
+    for (let seed = 1; seed <= 12; seed++) {
+      const p = generatePiano(m, new Rng(seed), { key: 'Am' })!
+      expect(Math.min(...p.notes.map((n) => n[2]))).toBeGreaterThanOrEqual(PIANO_FLOOR)
+    }
+  })
+
+  it('takes soulful chords from its own vocabulary: minor-led, rich chords, riffs and progressions', () => {
+    const m = learnPiano([LOOP, PROG])!
+    const kinds = new Set<string>()
+    for (let seed = 1; seed <= 30; seed++) {
+      const p = generatePiano(m, new Rng(seed), { key: 'Am', source: 'soul' })!
+      kinds.add(p.kind)
+      // No plain triads; a riff starts every bar on the minor tonic's chord.
+      for (const c of p.chords) expect(['min', 'maj'].includes(c.quality)).toBe(false)
+      if (p.kind === 'loop') expect(chordAt(p.chords, p.bars, 0).root).toBe(0)
+      for (const [s, , pitch] of p.notes) {
+        const ok = [chordAt(p.chords, p.bars, s), chordAt(p.chords, p.bars, s + 0.5)].some((c) => chordTones(c, 9).includes(pitch % 12))
+        expect(ok).toBe(true)
+      }
+    }
+    expect(kinds).toEqual(new Set(['loop', 'progression']))
+    expect(SOUL_PARTS.every((x) => x.kind === 'progression' || x.chords[0].root === 0)).toBe(true)
+    // Without a library example of the kind asked for: the vocabulary's.
+    expect(generatePiano(learnPiano([PROG])!, new Rng(1), { key: 'Am', kind: 'loop' })!.kind).toBe('loop')
+    expect(chordName({ root: 10, quality: 'sus9' }, 'Am')).toBe('G9sus4')
+    // A major chord on the minor tonic is made minor (the track's tonic is minor).
+    for (let seed = 1; seed <= 5; seed++) expect(soulful(new Rng(seed), [{ at: 0, beats: 4, root: 0, quality: 'maj' }])[0].quality).toMatch(/^min(9|11)$/)
+  })
+
+  it('plays it: chords ring to the next hit, the top note loudest, spread by a few milliseconds', () => {
+    const m = learnPiano([PROG])!
+    const p = generatePiano(m, new Rng(5), { key: 'Am', source: 'library' })!
+    const byHit = new Map<number, [number, number, number, number][]>()
+    for (const n of p.notes) {
+      const step = Math.round(n[0] * 4)
+      byHit.set(step, [...(byHit.get(step) ?? []), n])
+    }
+    const steps = [...byHit.keys()].sort((a, b) => a - b)
+    steps.forEach((step, i) => {
+      const ns = [...byHit.get(step)!].sort((a, b) => a[2] - b[2])
+      // Within 0.2 of a 16th of the grid (the groove moves it), spread upwards.
+      for (const n of ns) expect(Math.abs(n[0] * 4 - step)).toBeLessThan(0.2)
+      expect(ns.at(-1)![0]).toBeGreaterThan(ns[0][0])
+      // The top note over the inner ones.
+      expect(ns.at(-1)![3]).toBeGreaterThan(Math.max(...ns.slice(1, -1).map((n) => n[3]), 0))
+      // It rings to (just before) the next hit: the example's 1.25-beat chord on the 1 holds to the "and" of 2.
+      const next = (steps[i + 1] ?? p.bars * 16 + steps[0]) / 4
+      expect(ns[0][0] + ns[0][1]).toBeLessThan(next)
+      expect(ns[0][0] + ns[0][1]).toBeGreaterThan(Math.min(next - 0.1, ns[0][0] + 1.25))
+    })
+    // Not one velocity all through.
+    expect(new Set(p.notes.map((n) => n[3])).size).toBeGreaterThan(3)
   })
 
   it('moves the bassline onto the chords of a progression, and fits a loop\'s third', () => {

@@ -122,6 +122,9 @@ class Thresholds:
     midi_early_beats: float = 0.25
     # A last note held this far past a bar line (a few ticks) still ends the loop on that bar.
     midi_overhang_beats: float = 0.125
+    # The track's groove moves a note starting this close to a 16th (in 16ths): a piano chord spread
+    # over a few milliseconds (piano.ts, STRUM_BEATS) moves with it, note for note.
+    midi_groove_tolerance: float = 0.2
     # Below this median pitch (G3) a part counts as bass when its name doesn't say.
     midi_bass_max_median_pitch: int = 55
     # Rendered basslines are loudness-matched so patches compare fairly.

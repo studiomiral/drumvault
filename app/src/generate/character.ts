@@ -21,7 +21,8 @@ export const CHARACTER_LABEL: Record<Character, string> = {
 export type Lead = 'stab' | 'bass' | 'perc' | 'piano' | 'music'
 export const LEAD_LABEL: Record<Lead, string> = { stab: 'the stabs', bass: 'the bassline', perc: 'the percussion', piano: 'the piano', music: 'the music loop' }
 /** The lead sits this much over where the balance puts it (dB); a stab still never over the kick. */
-export const LEAD_DB: Record<Lead, number> = { stab: 1.5, bass: 1, perc: 1.5, piano: 1.5, music: 1.5 }
+// (The piano none: over the balance it sat on top of the track instead of in it.)
+export const LEAD_DB: Record<Lead, number> = { stab: 1.5, bass: 1, perc: 1.5, piano: 0, music: 1.5 }
 
 /** Which lead each character leans to (weights), of those the track has. */
 const LEADS: Record<Character, [Lead, number][]> = {

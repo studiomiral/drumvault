@@ -11,22 +11,35 @@
 // after the one before) and one example's rhythm (sometimes moved a little), voiced the way the
 // library voices that kind of chord, each chord led to the next by the smallest move. A hit just
 // before a chord change plays the coming chord (the house push). Pure and seeded.
+//
+// Soulful, not pop: most parts take their chords from a built-in vocabulary of deep and soulful
+// house moves (SOUL_PARTS: minor 9ths and 11ths, major 9ths, 9sus4 and 13th chords, one-chord
+// riffs) instead of an example's, played on the library's rhythms; every plain triad is made the
+// richer chord house plays there (an Am a minor 9th, an F a major 9th, a G a 9sus4). The library's
+// left hand (bass notes and octaves) is left out: the piano plays from C3 up, the bass owns the
+// low end. And it is played, not programmed: chords ring to the next hit, the top note louder
+// than the inner ones, the offbeats accented, each chord spread over a few milliseconds.
 
 import type { MidiItem } from '../types/api'
 import { parseKey, type BassNote } from './bassline'
-import type { Rng } from './rng'
+import { Rng } from './rng'
 
 export type PianoKind = 'loop' | 'progression'
 
 /** A chord's kind: what its notes are above its root. */
 export type Quality = 'maj' | 'min' | 'dom7' | 'min7' | 'maj7' | 'min9' | 'maj9' | 'sus4' | 'sus2' | 'dim' | 'm7b5' | 'six'
+  | 'min11' | 'dom9' | 'dom13' | 'sus9'
 
 const TEMPLATES: Record<Quality, number[]> = {
   maj: [0, 4, 7], min: [0, 3, 7], dom7: [0, 4, 7, 10], min7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], min9: [0, 2, 3, 7, 10], maj9: [0, 2, 4, 7, 11],
   sus4: [0, 5, 7], sus2: [0, 2, 7], dim: [0, 3, 6], m7b5: [0, 3, 6, 10], six: [0, 4, 7, 9],
+  min11: [0, 3, 7, 10, 14, 17], dom9: [0, 4, 7, 10, 14], dom13: [0, 4, 7, 10, 14, 21], sus9: [0, 5, 7, 10, 14],
 }
 const QUALITIES = Object.keys(TEMPLATES) as Quality[]
-const SUFFIX: Record<Quality, string> = { maj: '', min: 'm', dom7: '7', min7: 'm7', maj7: 'maj7', min9: 'm9', maj9: 'maj9', sus4: 'sus4', sus2: 'sus2', dim: 'dim', m7b5: 'm7b5', six: '6' }
+const SUFFIX: Record<Quality, string> = {
+  maj: '', min: 'm', dom7: '7', min7: 'm7', maj7: 'maj7', min9: 'm9', maj9: 'maj9', sus4: 'sus4', sus2: 'sus2', dim: 'dim', m7b5: 'm7b5', six: '6',
+  min11: 'm11', dom9: '9', dom13: '13', sus9: '9sus4',
+}
 const NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
 
 /** A chord of a part: from `at` for `beats`, its root in semitones above the minor tonic (0–11: a major key counts from its relative minor). */
@@ -45,8 +58,33 @@ const OWN_RHYTHM_CHANCE = 0.5
 const MUTATE_CHANCE = 0.35
 /** A piano part favourited on the Piano tab counts this many times. */
 const FAVORITE_WEIGHT = 3
-/** Where a voicing's lowest note sits when the library doesn't say (MIDI note: around G3). */
+/** Where a voicing's lowest note sits when the library doesn't say (MIDI note: around G3), and at most (C4). */
 const REGISTER = 55
+const REGISTER_MAX = 60
+/** No piano note under this (MIDI note: C3): the bass owns the low end, so no left hand. */
+export const PIANO_FLOOR = 48
+/** A voicing's lowest note this far (semitones) or more under the next is the left hand (a bass note or an octave): left out. */
+const LEFT_HAND_GAP = 7
+/** How often a part takes its chords from the built-in soulful vocabulary (else from an example of the library's). */
+const SOUL_SHARE = 0.6
+/** A built-in voicing counts this many times against the library's shapes for its chord. */
+const SOUL_SHAPE_WEIGHT = 4
+/** A chord rings to the next hit, less this (beats: the next one sounds again), for this long at most (beats). */
+const RING_GAP_BEATS = 0.06
+const RING_MAX_BEATS = 2
+/** Velocity: the top note over the chord's, the lowest and the inner ones under it; the offbeat 8ths accented, the 16ths between lighter; a little either way. */
+const TOP_VEL = 6
+const LOW_VEL = -2
+const INNER_VEL = -6
+const OFFBEAT_VEL = 6
+const OFF16_VEL = -4
+const HUMAN_VEL = 4
+/**
+ * A chord spread from its lowest note up, each note this much (beats) after the one under it:
+ * a few milliseconds, as a player's hand. Within the groove's reach (the engine moves notes
+ * within 0.2 of a 16th of the grid: `midi_groove_tolerance`).
+ */
+const STRUM_BEATS: [number, number] = [0.004, 0.009]
 /** Harmony periods looked for (bars). */
 const PERIODS = [1, 2, 4, 8]
 
@@ -69,6 +107,13 @@ export interface PianoModel {
   register: number
   /** Which chord follows which (by root and quality) in the progressions, and how often. */
   next: Map<string, Map<string, number>>
+}
+
+/** A voicing without its left hand: the lowest notes left out while they sit a fifth or more under the next (3 notes kept). */
+export function rightHand(pitches: number[]): number[] {
+  const s = [...new Set(pitches)].sort((a, b) => a - b)
+  while (s.length > 3 && s[1] - s[0] >= LEFT_HAND_GAP) s.shift()
+  return s
 }
 
 // ---------------------------------------------------------------------------
@@ -241,11 +286,12 @@ export function learnPiano(midis: MidiItem[]): PianoModel | null {
     if (same) same.weight += weight
     else rhythms.push(rhythm)
     examples.push({ kind, bars: period, chords: rel, rhythm, weight, name: m.name })
-    // How it voices its chords.
+    // How it voices its chords (the right hand: the chord read from all of it).
     for (const g of groups) {
-      const ps = [...new Set(g.map((n) => n.p))].sort((a, b) => a - b)
-      const c = chordOf(ps)
+      const all = [...new Set(g.map((n) => n.p))].sort((a, b) => a - b)
+      const c = chordOf(all)
       if (!c) continue
+      const ps = rightHand(all)
       lows.push(ps[0])
       const base = ps[0] - pc(ps[0] - c.root)
       const shape = ps.map((p) => p - base)
@@ -269,7 +315,7 @@ export function learnPiano(midis: MidiItem[]): PianoModel | null {
   return {
     examples, rhythms, next,
     shapes: new Map([...shapes].map(([q, m]) => [q, [...m.values()]])),
-    register: sorted.length ? sorted[sorted.length >> 1] : REGISTER,
+    register: Math.max(PIANO_FLOOR + 2, Math.min(REGISTER_MAX, sorted.length ? sorted[sorted.length >> 1] : REGISTER)),
   }
 }
 
@@ -280,9 +326,83 @@ export function pianoModel(midis: MidiItem[]): PianoModel | null {
   return memo.get(midis)!
 }
 
-/** The kinds of part the library has (what a track can be given). */
-export function pianoKinds(model: PianoModel): PianoKind[] {
+/** The kinds of part the library has examples of. */
+function libraryKinds(model: PianoModel): PianoKind[] {
   return (['loop', 'progression'] as const).filter((k) => model.examples.some((e) => e.kind === k))
+}
+
+// ---------------------------------------------------------------------------
+// The soulful vocabulary
+// ---------------------------------------------------------------------------
+
+/** A built-in part: its chords over its repeat (roots above the minor tonic). */
+interface SoulPart { kind: PianoKind; bars: number; name: string; chords: PianoChord[] }
+
+const soul = (kind: PianoKind, bars: number, name: string, cs: [number, number, number, Quality][]): SoulPart =>
+  ({ kind, bars, name, chords: cs.map(([at, beats, root, quality]) => ({ at, beats, root, quality })) })
+
+/**
+ * Deep and soulful house moves, minor-led: progressions a chord a bar or two, and riffs (loops:
+ * every bar starts on the minor tonic's chord, another chord moving in and out within it).
+ */
+export const SOUL_PARTS: SoulPart[] = [
+  soul('progression', 2, 'i9 – iv9', [[0, 4, 0, 'min9'], [4, 4, 5, 'min9']]),
+  soul('progression', 2, 'i9 – v9', [[0, 4, 0, 'min9'], [4, 4, 7, 'min9']]),
+  soul('progression', 4, 'VImaj9 – v9 – iv9 – v9', [[0, 4, 8, 'maj9'], [4, 4, 7, 'min9'], [8, 4, 5, 'min9'], [12, 4, 7, 'min9']]),
+  soul('progression', 4, 'iv9 – VII13 – IIImaj9 – i9', [[0, 4, 5, 'min9'], [4, 4, 10, 'dom13'], [8, 4, 3, 'maj9'], [12, 4, 0, 'min9']]),
+  soul('progression', 4, 'i11 – VImaj9 – VII9sus4', [[0, 8, 0, 'min11'], [8, 4, 8, 'maj9'], [12, 4, 10, 'sus9']]),
+  soul('progression', 4, 'i9 – VImaj7 – iv9 – VII9sus4', [[0, 4, 0, 'min9'], [4, 4, 8, 'maj7'], [8, 4, 5, 'min9'], [12, 4, 10, 'sus9']]),
+  soul('loop', 1, 'i9, iv9 on the 4', [[0, 3, 0, 'min9'], [3, 1, 5, 'min9']]),
+  soul('loop', 1, 'i9 slipping a tone down', [[0, 2.5, 0, 'min9'], [2.5, 1, 10, 'min9'], [3.5, 0.5, 0, 'min9']]),
+  soul('loop', 1, 'i11, VII9sus4 between', [[0, 1.5, 0, 'min11'], [1.5, 1, 10, 'sus9'], [2.5, 1.5, 0, 'min11']]),
+  soul('loop', 1, 'i9 – VImaj9', [[0, 2, 0, 'min9'], [2, 2, 8, 'maj9']]),
+  soul('loop', 2, 'i9, iv9 at the end of the 2nd bar', [[0, 6, 0, 'min9'], [6, 2, 5, 'min9']]),
+]
+
+/** Right-hand voicings for the rich chords (semitones above the root; rootless ones too), alongside the library's. */
+const SOUL_SHAPES: Partial<Record<Quality, number[][]>> = {
+  min9: [[3, 7, 10, 14], [0, 7, 10, 14, 15], [0, 3, 7, 10, 14]],
+  min11: [[0, 5, 10, 15], [0, 7, 10, 15, 17], [3, 7, 10, 14, 17]],
+  min7: [[0, 3, 7, 10], [3, 7, 10, 12], [0, 7, 10, 15]],
+  maj9: [[4, 7, 11, 14], [0, 4, 7, 11, 14], [0, 7, 11, 14, 16]],
+  maj7: [[0, 4, 7, 11], [4, 7, 11, 12], [0, 7, 11, 16]],
+  dom9: [[4, 10, 14], [0, 4, 10, 14], [4, 10, 14, 19]],
+  dom13: [[4, 10, 14, 21], [0, 10, 16, 21]],
+  sus9: [[0, 5, 7, 10, 14], [5, 10, 14, 19], [0, 7, 10, 14, 17]],
+  six: [[0, 4, 7, 9], [4, 9, 14]],
+  m7b5: [[0, 3, 6, 10]],
+}
+
+/** What a plain chord becomes (by its root above the minor tonic), and how often. */
+const RICHER: Partial<Record<Quality, (root: number) => [Quality, number][]>> = {
+  min: (r) => (r === 0 ? [['min9', 3], ['min11', 2], ['min7', 1]] : r === 5 ? [['min9', 3], ['min7', 1], ['min11', 1]] : [['min7', 2], ['min9', 1]]),
+  // (A major chord on the minor tonic made minor: the track's tonic is minor.)
+  maj: (r) => (r === 0 ? [['min9', 2], ['min11', 1]] : r === 3 ? [['maj9', 3], ['maj7', 2], ['six', 1]] : r === 8 ? [['maj9', 1], ['maj7', 1]]
+    : r === 10 ? [['sus9', 3], ['dom9', 1], ['six', 1]] : r === 5 || r === 7 ? [['dom9', 1], ['sus9', 1]] : [['maj7', 2], ['maj9', 1]]),
+  min7: () => [['min9', 2], ['min7', 1]],
+  maj7: () => [['maj9', 2], ['maj7', 1]],
+  dom7: () => [['dom9', 2], ['dom13', 1]],
+  sus2: () => [['sus9', 1]],
+  sus4: () => [['sus9', 1]],
+  dim: () => [['m7b5', 1]],
+}
+
+/** The chords made the richer ones soulful house plays (the same chord the same way all through). */
+export function soulful(rng: Rng, chords: PianoChord[]): PianoChord[] {
+  const to = new Map<string, Quality>()
+  return chords.map((c) => {
+    const k = chordKey(c)
+    if (!to.has(k)) {
+      const opts = RICHER[c.quality]?.(c.root)
+      to.set(k, opts ? rng.weighted(opts) : c.quality)
+    }
+    return { ...c, quality: to.get(k)! }
+  })
+}
+
+/** The notes of a chord as pitch classes in a key with minor tonic `tonic`. */
+export function chordTones(c: Pick<PianoChord, 'root' | 'quality'>, tonic: number): number[] {
+  return TEMPLATES[c.quality].map((i) => pc(tonic + c.root + i))
 }
 
 // ---------------------------------------------------------------------------
@@ -343,16 +463,16 @@ function mutated(rng: Rng, r: PianoRhythm): PianoRhythm {
   return { ...r, hits: hits.sort((a, b) => a.step - b.step) }
 }
 
-/** The track's way of voicing a kind of chord: one of the library's shapes for it, else its plain chord. */
+/** The track's way of voicing a kind of chord: one of the library's shapes or the built-in ones for it, else its plain chord. */
 function shapeFor(rng: Rng, model: PianoModel, q: Quality, chosen: Map<Quality, number[]>): number[] {
   if (!chosen.has(q)) {
-    const own = model.shapes.get(q)
-    chosen.set(q, own?.length ? rng.pickBy(own, (x) => x.weight).shape : TEMPLATES[q].map((i, k) => (k && i < TEMPLATES[q][k - 1] ? i + 12 : i)))
+    const cands = [...(model.shapes.get(q) ?? []), ...(SOUL_SHAPES[q] ?? []).map((shape) => ({ shape, weight: SOUL_SHAPE_WEIGHT }))]
+    chosen.set(q, cands.length ? rng.pickBy(cands, (x) => x.weight).shape : TEMPLATES[q].map((i, k) => (k && i < TEMPLATES[q][k - 1] ? i + 12 : i)))
   }
   return chosen.get(q)!
 }
 
-/** The placing of a shape on a root nearest the register and the voicing before (the smallest move), inversions included. */
+/** The placing of a shape on a root nearest the register and the voicing before (the smallest move), inversions included, nothing under the floor. */
 function voiced(shape: number[], root: number, register: number, prev: number[] | null): number[] {
   const cands: number[][] = []
   const sorted = [...shape].sort((a, b) => a - b)
@@ -370,40 +490,62 @@ function voiced(shape: number[], root: number, register: number, prev: number[] 
     const top = prev ? Math.abs(ps.at(-1)! - prev.at(-1)!) * 0.3 : 0
     return low + move + top
   }
-  return cands.reduce((a, b) => (cost(b) < cost(a) - 1e-9 ? b : a))
+  const high = cands.filter((ps) => ps[0] >= PIANO_FLOOR)
+  return (high.length ? high : cands).reduce((a, b) => (cost(b) < cost(a) - 1e-9 ? b : a))
 }
 
 /**
- * A new piano part of `kind` (else as the library's are, by how many there are of each) in the
- * track key: one example's chords (a progression sometimes with one swapped) on one example's
- * rhythm, voiced the library's way. Null without a key or a part of that kind.
+ * A new piano part of `kind` (else drawn) in the track key. Its chords: most often one of the
+ * built-in soulful parts (`SOUL_SHARE`, or always when the library has no example of the kind),
+ * else one example's (a progression sometimes with one swapped); played on one of the library's
+ * rhythms, every plain chord made a richer one, voiced the library's way or the built-in one,
+ * from C3 up. Its notes ring to the next hit, the top note loudest, the offbeats accented, each
+ * chord spread a little. `source` forces where the chords come from. Null without a key.
  */
-export function generatePiano(model: PianoModel, rng: Rng, opts: { key: string | null; kind?: PianoKind | null }): PianoPart | null {
+export function generatePiano(model: PianoModel, rng: Rng,
+                              opts: { key: string | null; kind?: PianoKind | null; source?: 'soul' | 'library' }): PianoPart | null {
   const tonic = tonicOf(opts.key)
   if (tonic == null) return null
-  const kinds = pianoKinds(model)
-  const kind = opts.kind && kinds.includes(opts.kind) ? opts.kind
-    : rng.weighted(kinds.map((k) => [k, model.examples.filter((e) => e.kind === k).reduce((a, e) => a + e.weight, 0)] as const))
-  const ofKind = model.examples.filter((e) => e.kind === kind)
-  if (!ofKind.length) return null
-  const ex = rng.pickBy(ofKind, (e) => e.weight)
-  // A loop stays in the key: a minor chord's on the minor tonic, a major chord's on the relative major
-  // (the root of a major key; a minor key's III).
-  const keyShift = kind === 'loop' && TEMPLATES[ex.chords[0].quality].includes(4) ? 3 : 0
-  let chords = ex.chords.map((c) => ({ ...c, root: pc(c.root + keyShift) }))
-  if (kind === 'progression' && rng.chance(VARY_CHANCE)) chords = varied(rng, chords, model)
-  const rhythms = model.rhythms.filter((r) => r.kind === kind)
-  let rhythm = rng.chance(OWN_RHYTHM_CHANCE) || !rhythms.length ? ex.rhythm : rng.pickBy(rhythms, (r) => r.weight)
+  const own = libraryKinds(model)
+  const inLibrary = own.length > 0 && (!opts.kind || own.includes(opts.kind))
+  const fromSoul = opts.source ? opts.source === 'soul' : !inLibrary || rng.chance(SOUL_SHARE)
+  if (!fromSoul && !inLibrary) return null
+  let kind: PianoKind
+  let harmonyBars: number
+  let chords: PianoChord[]
+  let rhythm: PianoRhythm
+  if (fromSoul) {
+    kind = opts.kind ?? rng.weighted((['loop', 'progression'] as const).map((k) => [k, SOUL_PARTS.filter((x) => x.kind === k).length] as const))
+    const part = rng.pick(SOUL_PARTS.filter((x) => x.kind === kind))
+    harmonyBars = part.bars
+    chords = part.chords.map((c) => ({ ...c }))
+    // (Any of the library's rhythms: the chords are the vocabulary's.)
+    rhythm = rng.pickBy(model.rhythms, (r) => r.weight)
+  } else {
+    kind = opts.kind ?? rng.weighted(own.map((k) => [k, model.examples.filter((e) => e.kind === k).reduce((a, e) => a + e.weight, 0)] as const))
+    const ex = rng.pickBy(model.examples.filter((e) => e.kind === kind), (e) => e.weight)
+    harmonyBars = ex.bars
+    // A loop stays in the key: a minor chord's on the minor tonic, a major chord's on the relative major
+    // (the root of a major key; a minor key's III).
+    const keyShift = kind === 'loop' && TEMPLATES[ex.chords[0].quality].includes(4) ? 3 : 0
+    chords = ex.chords.map((c) => ({ ...c, root: pc(c.root + keyShift) }))
+    if (kind === 'progression' && rng.chance(VARY_CHANCE)) chords = varied(rng, chords, model)
+    const rhythms = model.rhythms.filter((r) => r.kind === kind)
+    rhythm = rng.chance(OWN_RHYTHM_CHANCE) || !rhythms.length ? ex.rhythm : rng.pickBy(rhythms, (r) => r.weight)
+  }
   if (rng.chance(MUTATE_CHANCE)) rhythm = mutated(rng, rhythm)
-  const bars = Math.max(ex.bars, rhythm.bars) % rhythm.bars === 0 ? Math.max(ex.bars, rhythm.bars) : ex.bars * rhythm.bars
+  chords = soulful(rng, chords)
+  const bars = Math.max(harmonyBars, rhythm.bars) % rhythm.bars === 0 ? Math.max(harmonyBars, rhythm.bars) : harmonyBars * rhythm.bars
   // Harmony repeated over the part (a 1-bar loop's chords under a 2-bar rhythm).
   const all: PianoChord[] = []
-  for (let rep = 0; rep * ex.bars < bars; rep++) for (const c of chords) all.push({ ...c, at: c.at + rep * ex.bars * 4 })
+  for (let rep = 0; rep * harmonyBars < bars; rep++) for (const c of chords) all.push({ ...c, at: c.at + rep * harmonyBars * 4 })
   const total = bars * STEPS
   const hits: PianoHit[] = []
   for (let rep = 0; rep * rhythm.bars < bars; rep++) for (const h of rhythm.hits) hits.push({ ...h, step: h.step + rep * rhythm.bars * STEPS })
   const chosen = new Map<Quality, number[]>()
   const voicingOf = new Map<string, number[]>()
+  // The playing's own draws (velocities, spreads), so they don't move the voicings'.
+  const hand = new Rng(Math.floor(rng.next() * 0x7fffffff))
   let prev: number[] | null = null
   const notes: BassNote[] = []
   hits.forEach((h, i) => {
@@ -415,11 +557,19 @@ export function generatePiano(model: PianoModel, rng: Rng, opts: { key: string |
     const v = voicingOf.get(tag) ?? voiced(shapeFor(rng, model, c.quality, chosen), pc(tonic + c.root), model.register, prev)
     voicingOf.set(tag, v)
     prev = v
+    // Rings to the next hit (a 2-beat chord at most), never shorter than the library plays it.
     const room = (i + 1 < hits.length ? hits[i + 1].step : total + hits[0].step) - h.step
-    const len = Math.max(0.25, Math.min(h.len, room / 4 - 0.02))
-    const vel = Math.max(30, Math.min(120, Math.round(105 * h.vel)))
+    const ring = Math.min(room / 4 - RING_GAP_BEATS, RING_MAX_BEATS)
+    const len = Math.min(Math.max(0.25, Math.min(room / 4 - 0.02, Math.max(h.len, ring))), (total - h.step) / 4)
+    const accent = h.step % 4 === 2 ? OFFBEAT_VEL : h.step % 2 === 1 ? OFF16_VEL : 0
+    const base = 100 * h.vel + accent
     const played = h.voices > 1 ? v : [v.at(-1)!]
-    for (const p of played) notes.push([h.step / 4, Math.min(len, (total - h.step) / 4), p, vel])
+    const spread = played.length > 1 ? STRUM_BEATS[0] + hand.next() * (STRUM_BEATS[1] - STRUM_BEATS[0]) : 0
+    played.forEach((p, k) => {
+      const voice = k === played.length - 1 ? TOP_VEL : k === 0 ? LOW_VEL : INNER_VEL
+      const vel = Math.max(30, Math.min(124, Math.round(base + voice + (hand.next() * 2 - 1) * HUMAN_VEL)))
+      notes.push([h.step / 4 + k * spread, len - k * spread, p, vel])
+    })
   })
   return { kind, notes, bars, chords: all }
 }
