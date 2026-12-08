@@ -188,7 +188,7 @@ export function pitchSelection(semitones: 1 | -1 | null): void {
  * Rendered parts that move by octaves: their notes are moved and the part rendered again. Not a
  * music loop (moved at most 3 st into the key), a vocal, an ambience bed or an older drone.
  */
-const OCTAVE_ROLES = new Set(['bass', 'piano', 'pad', 'keys', 'stab', 'strings'])
+const OCTAVE_ROLES = new Set(['bass', 'pad', 'keys', 'stab', 'strings'])
 /** Samples that move by octaves: chord stabs, drop hits and other melodic samples (played faster or slower). */
 const OCTAVE_CATEGORIES = new Set(['chord_stab', 'disco_hit', 'melodic'])
 /** How far either way a part or a sample can move (semitones; the render's limit). */
@@ -202,7 +202,7 @@ export function canOctave(c: Clip): boolean {
 
 /**
  * ⇧↑ / ⇧↓ / right-click: the selected melodic clips an octave up or down. A rendered part (bass,
- * pad, piano, strings) plays its notes 12 st higher or lower, rendered again; a sample (a chord
+ * pad, strings) plays its notes 12 st higher or lower, rendered again; a sample (a chord
  * stab, a drop hit) is pitched 12 st like a sampler. Drums and FX in the selection stay; a clip
  * already as far as it goes stays too.
  */

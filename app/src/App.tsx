@@ -115,7 +115,6 @@ export function App() {
         {view === 'strings' && <HitsView key="strings" kind="strings" />}
         {view === 'basses' && <InstrumentView key="basses" role="bass" />}
         {view === 'pads' && <PatchesView key="pads" module="pads" />}
-        {view === 'piano' && <InstrumentView key="piano" role="piano" />}
         {view === 'plucks' && <PatchesView key="plucks" module="plucks" />}
         {view === 'ambience' && <HitsView key="ambience" kind="ambience" />}
         {view === 'vocalloops' && <VocalLoopsView />}

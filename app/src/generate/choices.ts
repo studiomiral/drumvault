@@ -31,8 +31,8 @@ const SILENCED: Role[] = [...LEAD_IN, 'disco', 'disco2', 'atmos']
 const MIX: Role[] = LEAD_IN
 
 const has = (kind: string) => (g: Generation) => g.sections.some((s) => s.kind === kind)
-/** A track that plays its stabs (not a piano track, SCOPE.md §6.9a). */
-const stabbing = (g: Generation) => !!g.rules.stabs && g.rules.keys !== 'piano' && g.rules.keys !== 'music'
+/** A track that plays its stabs (not a music loop track, SCOPE.md §6.11b). */
+const stabbing = (g: Generation) => !!g.rules.stabs && g.rules.keys !== 'music'
 const RISERS: Role[] = ['fx', 'fx2', 'fx3']
 /** What the big build into the drops after the long breakdown shapes. */
 const BIG: Role[] = ['kick', 'clap', 'buildup', ...RISERS, 'crash', ...STAB_ROLES, ...BUILD_TOPS, 'groove', 'vocal', 'vchop']
@@ -150,15 +150,13 @@ export const CHOICES: Choice[] = [
 ]
 
 CHOICES.push(
-  { rule: 'lead', label: 'Lead', group: 'Sound', roles: [...STAB_ROLES, 'piano', 'music', 'bass', 'perc'], unset: null,
-    when: (g) => !!g.rules.character || g.rules.keys === 'piano' || g.rules.keys === 'music',
-    options: [{ value: 'stab', label: 'the stabs' }, { value: 'piano', label: 'the piano' }, { value: 'music', label: 'the music loop' }, { value: 'bass', label: 'the bassline' },
+  { rule: 'lead', label: 'Lead', group: 'Sound', roles: [...STAB_ROLES, 'music', 'bass', 'perc'], unset: null,
+    when: (g) => !!g.rules.character || g.rules.keys === 'music',
+    options: [{ value: 'stab', label: 'the stabs' }, { value: 'music', label: 'the music loop' }, { value: 'bass', label: 'the bassline' },
       { value: 'perc', label: 'the percussion' }, { value: null, label: 'none' }] },
-  // Piano, a music loop or stabs (SCOPE.md §6.9a, §6.11b): on tracks that could play another (piano MIDI to learn from, a loop that fits).
-  { rule: 'keys', label: 'Chords', group: 'Sound', roles: [...STAB_ROLES, 'piano', 'music', 'bass', 'pad', 'strings'], when: (g) => g.rules.keys != null,
-    options: [{ value: 'stabs', label: 'chord stabs' }, { value: 'piano', label: 'a piano part' }, { value: 'music', label: 'a music loop' }] },
-  { rule: 'pianoKind', label: 'Piano', group: 'Sound', roles: ['piano', 'bass', 'pad', 'strings'], when: (g) => g.rules.keys === 'piano',
-    options: [{ value: 'loop', label: 'a loop on the key (the bass as it is)' }, { value: 'progression', label: 'a progression (the bass follows it)' }] },
+  // A music loop or stabs (SCOPE.md §6.11b): on tracks that could play either (a loop that fits).
+  { rule: 'keys', label: 'Chords', group: 'Sound', roles: [...STAB_ROLES, 'music'], when: (g) => g.rules.keys != null,
+    options: [{ value: 'stabs', label: 'chord stabs' }, { value: 'music', label: 'a music loop' }] },
   { rule: 'padIn', label: 'Break layer', group: 'Breakdowns', roles: ['pad'], when: (g) => has('break')(g) && !!g.rules.padPreset, unset: false,
     options: yesNo('a pad or a reese', 'none') },
   { rule: 'padPart', label: 'Pad plays', group: 'Breakdowns', roles: ['pad', 'bass'], unset: 'chord',

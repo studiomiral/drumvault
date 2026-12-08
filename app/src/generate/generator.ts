@@ -15,7 +15,6 @@ import type { HitItem, MidiItem, MusicLoopMeta, SampleListItem, SavedStabRhythm,
 import type { AudioClip, BassRender, Clip, ClipFilter, ClipReverb, Lane, PatternClip, Project, StepGroove, Velocity } from '../types/project'
 import { bassModel, generateBassline, generatedMidi, isGenerated, type BassTurn, type LoopBeats } from './bassline'
 import { applyCuts, drawCuts, SECTION_KEY_LABEL, tasteRules, tasteTempo, type SectionKey, type Taste } from './taste'
-import { chordName, followBass, generatePiano, pianoMidi, pianoModel, type PianoKind, type PianoPart } from './piano'
 import { hitPitch, hitSample } from './disco'
 import { BED_CHANCE, BED_DUCK, BED_FADE_BARS, bedItem, bedRender, bedSample, bedShift } from './ambience'
 import { STRINGS_BREAK_RISE_DB, STRINGS_CHANCE, STRINGS_FADE_IN_BARS, STRINGS_FADE_OUT_BARS, stringsItem, stringsRender, stringsSample, stringsShift } from './strings'
@@ -44,7 +43,7 @@ import type { Score } from './score'
 
 export type Role = 'kick' | 'clap' | 'clap2' | 'clap3' | 'buildup' | 'hats' | 'hats2' | 'ride' | 'perc' | 'perc2'
   | 'top' | 'top2' | 'top3' | 'top4' | 'groove' | 'bass' | 'fills' | 'fx' | 'fx2' | 'fx3' | 'crash' | 'hits' | 'atmos'
-  | 'disco' | 'disco2' | 'stab' | 'stab2' | 'stab3' | 'piano' | 'music' | 'strings' | 'pad' | 'bed' | 'vocal' | 'vchop'
+  | 'disco' | 'disco2' | 'stab' | 'stab2' | 'stab3' | 'music' | 'strings' | 'pad' | 'bed' | 'vocal' | 'vchop'
 
 /** Volume per lane (dB on top of the balanced mix), set with the Generate view's lane sliders. */
 export type Mix = Partial<Record<Role, number>>
@@ -75,7 +74,6 @@ export const LANES: { role: Role; name: string; startDb: number; color: string }
   { role: 'stab', name: 'Stab', startDb: -7, color: '#fcd34d' },
   { role: 'stab2', name: 'Stab 2', startDb: -7, color: '#fde68a' },
   { role: 'stab3', name: 'Stab 3', startDb: -7, color: '#fef3c7' },
-  { role: 'piano', name: 'Piano', startDb: -7, color: '#a5b4fc' },
   { role: 'music', name: 'Music Loop', startDb: -7, color: '#f0abfc' },
   { role: 'strings', name: 'Strings', startDb: -12, color: '#99f6e4' },
   { role: 'pad', name: 'Pad', startDb: -10, color: '#c4b5fd' },
@@ -333,22 +331,17 @@ function bassPool(presets: SerumPreset[], seed: number): SerumPreset[] {
   return new Rng(seed ^ 0x42535350).chance(0.5) ? samples : serum
 }
 
-/** How often a house track plays a piano part instead of the stabs, when it could play either (SCOPE.md §6.9a). */
-export const PIANO_CHANCE = 0.25
-/** The piano's filter in the parts it is held back in (a low-pass, Hz), and where it opens to. */
-const PIANO_DARK_HZ: [number, number] = [700, 1400]
-const PIANO_OPEN_HZ = 8000
-/** dB the piano sits under itself where it announces a drop or is held back, and bars it takes to leave the outro. */
-const PIANO_HELD_DB = -5
-const PIANO_ANNOUNCE_DB = -8
-const PIANO_OUTRO_BARS = 8
-/** A long intro keeps this many bars clean of the piano (the DJ's), before announcing the drop. */
-const PIANO_INTRO_CLEAN = 16
-/** How far the piano ducks under the kick (its chords ring: it moves with the kick, in the groove), and a music loop. */
-const PIANO_DUCK = 0.35
+/** A music loop's filter in the parts it is held back in (a low-pass, Hz), and where it opens to. */
+const MUSIC_DARK_HZ: [number, number] = [700, 1400]
+const MUSIC_OPEN_HZ = 8000
+/** dB a music loop sits under itself where it announces a drop or is held back, and bars it takes to leave the outro. */
+const MUSIC_HELD_DB = -5
+const MUSIC_ANNOUNCE_DB = -8
+const MUSIC_OUTRO_BARS = 8
+/** A long intro keeps this many bars clean of a music loop (the DJ's), before announcing the drop. */
+const MUSIC_INTRO_CLEAN = 16
+/** How far a music loop ducks under the kick. */
 const MUSIC_DUCK = 0.2
-/** The piano's send to its plate, all through (a dry piano sat on top of the track). */
-const PIANO_VERB = 0.22
 
 /** Whether a structure has one drop only. */
 const drops1 = (sections: Section[]) => sections.filter((s) => s.kind === 'drop').length === 1
@@ -397,14 +390,7 @@ export interface GenerateOptions {
     rhythms?: SavedStabRhythm[]
   } | null
   /**
-   * Piano (SCOPE.md §6.9a): the Piano tab's MIDI (what its parts are learned from) and what plays
-   * them (Serum piano patches, Piano tab one-shots); a house track plays it instead of the stabs
-   * `PIANO_CHANCE` of the time. Null or empty = none.
-   */
-  piano?: { midis: MidiItem[]; presets: SerumPreset[] } | null
-  /**
-   * Music loops (SCOPE.md §6.11b): the Music Loops page's loops; a house track that plays no piano
-   * plays one that fits (never exported, 1–3 semitones from its key, near its tempo) instead of the
+   * Music loops (SCOPE.md §6.11b): the Music Loops page's loops; a house track plays one that fits (never exported, 1–3 semitones from its key, near its tempo) instead of the
    * stabs `MUSIC_CHANCE` of the time. The one a track plays stays its own once exported. Null or empty = none.
    */
   musicLoops?: { loops: MusicLoopMeta[] } | null
@@ -621,17 +607,6 @@ export interface GenerationMusic {
   color: number[]
 }
 
-/** The piano of a generation: the part written for it, in the track key, and what plays it. */
-export interface GenerationPiano {
-  /** The part as a MIDI item (pianoMidi: a negative id, its notes in the track key). */
-  midi: MidiItem
-  preset: SerumPreset
-  kind: PianoKind
-  /** Its chords (PianoPart.chords) and their names in the key, for the panel. */
-  chords: PianoPart['chords']
-  names: string[]
-}
-
 /** What the bass clips render for a generation's bass. */
 export function bassRenderOf(b: GenerationBass): BassRender {
   return {
@@ -669,8 +644,6 @@ export interface Generation {
   /** The main sample per lane (for "keep"). */
   picks: Partial<Record<Role, SampleListItem>>
   bass: GenerationBass | null
-  /** The piano part (SCOPE.md §6.9a) of a track that plays one instead of the stabs; absent or null: none. */
-  piano?: GenerationPiano | null
   /** The music loop (SCOPE.md §6.11b) a track plays instead of the stabs; absent or null: none. */
   music?: GenerationMusic | null
   rules: Rules
@@ -1333,15 +1306,8 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
     if (s) picks[role] = s
   }
 
-  // ---- piano (SCOPE.md §6.9a): a house track plays chord stabs or a piano part (rule `keys`), a
-  // piano a quarter of the time when it could play either; an organic one stabs unless locked.
-  // The part is written for the track (piano.ts) from the Piano tab's MIDI, a loop or a
-  // progression. An RNG of its own: the drums are the same with or without it ----
-  const pianoRng = new Rng(seed ^ 0x5049414e)
-  const po = opts.piano
-  const pModel = key && po?.midis.length && po.presets.length ? pianoModel(po.midis) : null
-  // ---- a music loop (SCOPE.md §6.11b): house only, in a track without a piano, a third of the
-  // time when one fits (never exported, 1–3 semitones from the key: never as recorded; near the
+  // ---- a music loop (SCOPE.md §6.11b): a house track plays chord stabs or a music loop (rule
+  // `keys`); an organic one stabs. House only, a third of the time when one fits (never exported, 1–3 semitones from the key: never as recorded; near the
   // tempo). The one a track plays (kept, or the rule `musicLoop`) is its own, exported or not.
   // An RNG of its own ----
   const musicRng = new Rng(seed ^ 0x4d55534c)
@@ -1353,17 +1319,16 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
   const musicOwn = allLoops.find((l) => (l.id === musicWant || musicItem(l).id === musicKept) && (musicWant || musicKept) && musicShift(l, key) != null)
   const musicFit = allLoops.filter((l) => musicFits(l, key, bpm))
   const canMusic = !!musicOwn || musicFit.length > 0
-  const keysGiven = (keep.rules?.keys ?? locks?.keys) as 'stabs' | 'piano' | 'music' | undefined
-  const keysDrawn = pianoRng.chance(PIANO_CHANCE) ? 'piano' : canMusic && musicDrawn ? 'music' : 'stabs'
-  /** Where the piano's filter sits where it is held back (Hz), and over how many bars a long intro announces the drop. */
-  const pianoHz = pianoRng.int(...PIANO_DARK_HZ)
-  const pianoAnnounce = pianoRng.weighted([[4, 1], [8, 2]] as const)
+  const keysGiven = (keep.rules?.keys ?? locks?.keys) as 'stabs' | 'music' | undefined
+  /** Where a music loop's filter sits where it is held back (Hz), and over how many bars a long intro announces the drop. */
+  const musicPlaceRng = new Rng(seed ^ 0x5049414e)
+  const musicHz = musicPlaceRng.int(...MUSIC_DARK_HZ)
+  const musicAnnounce = musicPlaceRng.weighted([[4, 1], [8, 2]] as const)
   const stabsThere = (opts.stabs?.hits.length ?? 0) > 0 && (keep.rules?.stabs ?? true) !== false
-  // (Given: what can play. Drawn: a piano a quarter of the time, else a music loop a third of the time.
-  // No stabs to play: a piano, else a music loop.)
-  const keysOk = (k: typeof keysGiven) => (k === 'piano' ? !!pModel : k === 'music' ? canMusic : k === 'stabs')
-  const keysFree = !stabsThere ? (pModel ? 'piano' : 'music') : pModel ? keysDrawn : canMusic && musicDrawn ? 'music' : 'stabs'
-  const keys: 'stabs' | 'piano' | 'music' | null = !pModel && !canMusic ? null
+  // (Given: what can play. Drawn: a music loop a third of the time. No stabs to play: a music loop.)
+  const keysOk = (k: typeof keysGiven) => (k === 'music' ? canMusic : k === 'stabs')
+  const keysFree = !stabsThere || musicDrawn ? 'music' : 'stabs'
+  const keys: 'stabs' | 'music' | null = !canMusic ? null
     : keysGiven && keysOk(keysGiven) ? keysGiven : organic ? 'stabs' : keysFree
   let music: GenerationMusic | null = null
   if (keys === 'music') {
@@ -1373,42 +1338,17 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
     const loop = musicOwn ?? (fresh.length ? musicRng.pick(fresh) : musicFit.length ? musicRng.pick(musicFit) : null)
     if (loop) music = { loop, shift: musicShift(loop, key)!, color: musicColor }
   }
-  let piano: GenerationPiano | null = null
-  let pianoPart: PianoPart | null = null
-  if (pModel && keys === 'piano') {
-    // Another part for the same track (the panel's "New piano"): a seed of its own, kept in the rules.
-    const pSeed = Number(keep.rules?.pianoSeed ?? locks?.pianoSeed ?? 0)
-    const kind = (keep.rules?.pianoKind ?? locks?.pianoKind ?? null) as PianoKind | null
-    pianoPart = generatePiano(pModel, new Rng(seed ^ 0x50415254 ^ pSeed), { key, kind })
-    const want = (keep.rules?.pianoPreset ?? locks?.pianoPreset) as string | undefined
-    const pool = bassPool(po!.presets, seed ^ 0x50494e4f)
-    const preset = (want ? po!.presets.find((x) => x.path === want) : undefined) ?? pianoRng.pick(pool)
-    if (pianoPart && preset) {
-      piano = { midi: pianoMidi(pianoPart, key), preset, kind: pianoPart.kind, chords: pianoPart.chords, names: [] }
-      const seen: string[] = []
-      for (const c of pianoPart.chords) {
-        const n = chordName(c, key)
-        if (seen.at(-1) !== n) seen.push(n)
-      }
-      piano.names = seen.length > 1 && seen[0] === seen.at(-1) ? seen.slice(0, -1) : seen
-    }
-  }
 
   // ---- bass (SCOPE.md §6.7): a new riff learned from the Bass tab's MIDI, through a Serum patch, in the
-  // track key; under a piano progression it follows the piano's chords (piano.ts: followBass) ----
+  // track key ----
   const bo = opts.bass
   const model = bo?.midis.length && bo.presets.length ? bassModel(bo.midis) : null
   const bassPreset = model && bo
     ? keep.bassPreset ?? rng.pickBy(bassPool(bo.presets, seed), (p) => (1 + (bo.favorites.includes(p.path) ? 3 : 0)) * (opts.taste?.presets[p.path] ?? 1)) : null
   // (The line has an RNG of its own: the rest of the track is the same whatever line it writes. It
   // may slide one note into the next on a patch that glides.)
-  const bassLine = (line: ReturnType<typeof generateBassline>) => {
-    if (!pianoPart) return line
-    const f = followBass(line.notes, line.bars, pianoPart, key)
-    return { notes: f.notes, bars: f.bars, beats: f.bars === line.bars ? line.beats : f.bars * 4 }
-  }
   const bassMidi = model && bassPreset
-    ? keep.bassMidi ?? generatedMidi(bassLine(generateBassline(model, new Rng(seed ^ 0x4c494e45), { key, beats: bo!.beats, glide: !!bassPreset.glide })), key) : null
+    ? keep.bassMidi ?? generatedMidi(generateBassline(model, new Rng(seed ^ 0x4c494e45), { key, beats: bo!.beats, glide: !!bassPreset.glide }), key) : null
   const bass: GenerationBass | null = bassMidi && bassPreset
     ? { midi: bassMidi, preset: bassPreset, transpose: transposeTo(bassMidi.key_label, key) + (bo?.octaves?.[bassPreset.path] ?? 0), ...(keep.bassMidi ? keep.bassEdit : undefined) }
     : null
@@ -1420,9 +1360,9 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
   const stabPool = stabItems.map(hitSample)
   const stabOf = new Map(stabItems.map((h) => [h.rel_path, h]))
   const keptRule = keep.rules?.stabs as boolean | undefined
-  // (Rule `stabs`: the stabs are there to play; a piano track doesn't play them.)
+  // (Rule `stabs`: the stabs are there to play; a music loop track doesn't play them.)
   const stabsOn = stabPool.length > 0 && (keptRule ?? true)
-  const useStabs = stabsOn && !piano && !music
+  const useStabs = stabsOn && !music
   // (Known before the rules are: a kept or locked value, else on.)
   const stabFitEarly = ((keep.rules?.stabFit ?? locks?.stabFit ?? true) as boolean) !== false
   // (One loop of them, rule `stabLoop`, likewise: on unless kept or locked off; only with stabs that fit.)
@@ -1532,13 +1472,12 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
   // ---- the track's character and its lead (SCOPE.md §6.6, "Identity"; an RNG of their own): one of
   // a few kinds of club track, which sets the rules that go together, and the one element the track
   // is built around. A kept or locked value stands; a track made before has neither ----
-  const hasLead: Lead[] = [...(stabs.length ? ['stab' as const] : []), ...(piano ? ['piano' as const] : []), ...(music ? ['music' as const] : []), ...(bass ? ['bass' as const] : []), ...(perc?.kind === 'loop' ? ['perc' as const] : [])]
+  const hasLead: Lead[] = [...(stabs.length ? ['stab' as const] : []), ...(music ? ['music' as const] : []), ...(bass ? ['bass' as const] : []), ...(perc?.kind === 'loop' ? ['perc' as const] : [])]
   const drawnLead = pickLead(character ?? drawnCharacter, crng, hasLead)
   const kept = keep.rules && 'lead' in keep.rules ? keep.rules.lead : locks && 'lead' in locks ? locks.lead : undefined
-  // A piano carries the track (its big breakdown is the piano's), unless another lead is kept or locked.
-  // (A music loop likewise: it plays where a piano would.)
-  const lead = piano && (kept === undefined || kept === 'stab' || kept === 'piano') ? 'piano'
-    : music && (kept === undefined || kept === 'stab' || kept === 'piano' || kept === 'music') ? 'music'
+  // A music loop carries the track (its big breakdown is the loop's), unless another lead is kept or locked.
+  // (A lead kept from a track made with a piano: the loop's or the track's own.)
+  const lead = music && (kept === undefined || kept === 'stab' || kept === 'piano' || kept === 'music') ? 'music'
     : kept !== undefined ? ((kept && hasLead.includes(kept as Lead) ? kept : null) as Lead | null) : character ? drawnLead : null
   // ---- the breakdown layer (§6.7b; an RNG of its own): a pad's chord or a reese's note ----
   const prng = new Rng(seed ^ 0x50414453)
@@ -1690,8 +1629,8 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
     character,
     lead,
     // A layer made for the breakdowns: whether, through which patch, and where its filter starts.
-    // The piano (SCOPE.md §6.9a): set from what was written above, after the rules are merged.
-    keys: null as 'stabs' | 'piano' | 'music' | null, pianoKind: null as PianoKind | null, pianoPreset: null as string | null, pianoSeed: 0,
+    // Stabs or a music loop (SCOPE.md §6.11b): set from what was chosen above, after the rules are merged.
+    keys: null as 'stabs' | 'music' | null,
     musicLoop: null as string | null,
     padIn: padPool.length > 0 && padDraw.in,
     padPreset: padDraw.preset,
@@ -1771,13 +1710,11 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
     ...(organic ? organicRules(orng, drawn) as Partial<typeof drawn> : undefined),
     ...(tpl?.rules as Partial<typeof drawn> | undefined), ...(keep.rules as Partial<typeof drawn> | undefined),
     ...(locks as Partial<typeof drawn> | undefined), character, lead }
-  // The piano's rules are what it is (written above, from what is kept or locked); none without a Piano tab.
-  rules.keys = !keys ? null : piano ? 'piano' : music ? 'music' : 'stabs'
+  // Stabs or a music loop: what was chosen above (from what is kept or locked); none without a loop that fits.
+  rules.keys = !keys ? null : music ? 'music' : 'stabs'
   rules.musicLoop = music?.loop.id ?? null
-  if (piano) Object.assign(rules, { pianoKind: piano.kind, pianoPreset: piano.preset.path, pianoSeed: Number(rules.pianoSeed ?? 0) })
-  else Object.assign(rules, { pianoKind: null, pianoPreset: null })
-  // A progression has no pad or strings under it (they hold the key's chord).
-  if (pianoPart?.kind === 'progression') Object.assign(rules, { padIn: false, stringsIn: false })
+  // (Rules of a track made with a piano: gone.)
+  for (const k of ['pianoKind', 'pianoPreset', 'pianoSeed']) delete (rules as Rules)[k]
   // A track led by the bass keeps it in the breakdowns: its pad doesn't play a progression (which
   // takes the bass out), unless chosen or locked so.
   if (lead === 'bass' && rules.padPart === 'progression' && keep.rules?.padPart !== 'progression' && locks?.padPart !== 'progression') {
@@ -1922,12 +1859,9 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
     duration_s: (bassBars(bass) * BEATS_PER_BAR * 60) / bpm, channels: 2, favorite: 0, rating: null, tags: null,
     zip_id: -1, source_code: 'Serum',
   } : null
-  // (A bassline following a piano progression keeps its place in it: its loop runs from the track's first bar, as the piano's.)
-  const bassPhased = pianoPart?.kind === 'progression'
   const bassPart = (from: number, to: number, filter?: ClipFilter, gapBeats = 0) => {
     if (bassSample && bassRender && to > from) {
-      lanes.add('bass', { sample: bassSample, start: from * 4, length: (to - from) * 4 - gapBeats, filter, bass: bassRender,
-        ...(bassPhased ? { trim: (from * 4) % (bassBars(bass!) * BEATS_PER_BAR) } : {}) })
+      lanes.add('bass', { sample: bassSample, start: from * 4, length: (to - from) * 4 - gapBeats, filter, bass: bassRender })
     }
   }
   // The turn (rule `bassTurn`): the loop with its last beat changed, as its own clip in the last
@@ -1947,7 +1881,6 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
     for (const end of ends) {
       const t = end - bassLoopBars
       if (t < at + bassLoopBars) continue  // (a phrase no longer than the loop: no room for a turn)
-      if (bassPhased && t % bassLoopBars) continue  // (the turn is the loop's last bars: only where the loop ends)
       bassPart(at, t)
       lanes.add('bass', { sample: bassTurnSample, start: t * 4, length: bassLoopBars * 4 - (end === to ? gapBeats : 0), bass: bassTurnRender })
       at = end
@@ -1955,65 +1888,50 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
     if (at < to) bassPart(at, to, undefined, gapBeats)
   }
 
-  // ---- the piano (SCOPE.md §6.9a): its part as a loop "sample" (rendered through its patch, or
-  // played by its one-shot), running from the track's first bar so a progression keeps its place ----
-  const pianoRender: BassRender | null = piano ? {
-    role: 'piano', keyLabel: key, preset: piano.preset.path, presetName: piano.preset.name, midiId: piano.midi.id, midiName: piano.midi.name,
-    transpose: 0, notes: piano.midi.notes, bars: piano.midi.bars, ...(lanes.feel ? { groove: lanes.feel.offsets } : {}),
-  } : null
-  const pianoSample: SampleListItem | null = piano && pianoRender ? {
-    id: -2_200_000_000 - (Math.abs(piano.midi.id) % 100_000_000), rel_path: bassPath(pianoRender, bpm), name: `${piano.preset.name} · ${piano.midi.name}`,
-    kind: 'loop', category: 'melodic', bpm, bars: piano.midi.bars, body_bars: null, key_label: key, key_camelot: null,
-    duration_s: (piano.midi.bars * BEATS_PER_BAR * 60) / bpm, channels: 2, favorite: 0, rating: null, tags: null, zip_id: -1, source_code: 'Piano',
-  } : null
-  // ---- a music loop (SCOPE.md §6.11b) plays where a piano would: its loop moved into the key and
-  // coloured (its render), running from the track's first bar ----
+  // ---- a music loop (SCOPE.md §6.11b): its loop moved into the key and coloured (its render),
+  // running from the track's first bar ----
   const musicRender_: BassRender | null = music ? musicRender(music.loop, key, music.shift, music.color) : null
   const musicSample_: SampleListItem | null = music && musicRender_ ? musicSample(music.loop, musicRender_, bpm) : null
-  /** The lead part placed by pianoIn: the piano's, or the music loop's (a track has one or neither). */
-  const keysPart = pianoSample && pianoRender ? { role: 'piano' as const, sample: pianoSample, render: pianoRender, bars: piano!.midi.bars }
-    : musicSample_ && musicRender_ ? { role: 'music' as const, sample: musicSample_, render: musicRender_, bars: music!.loop.bars } : null
-  const pianoBeats = (keysPart?.bars ?? 1) * BEATS_PER_BAR
-  const pianoAt = (from: number, to: number, o: Partial<Segment> = {}, gapBeats = 0) => {
-    if (keysPart && to > from) {
-      const verb = keysPart.role === 'piano' ? { verb: { from: PIANO_VERB, to: PIANO_VERB } } : {}
-      lanes.add(keysPart.role, { sample: keysPart.sample, start: from * 4, length: (to - from) * 4 - gapBeats, bass: keysPart.render, trim: (from * 4) % pianoBeats, ...verb, ...o })
+  const musicBeats = (music?.loop.bars ?? 1) * BEATS_PER_BAR
+  const musicAt = (from: number, to: number, o: Partial<Segment> = {}, gapBeats = 0) => {
+    if (musicSample_ && musicRender_ && to > from) {
+      lanes.add('music', { sample: musicSample_, start: from * 4, length: (to - from) * 4 - gapBeats, bass: musicRender_, trim: (from * 4) % musicBeats, ...o })
     }
   }
-  const pianoLp = (from: number, to: number | null): ClipFilter => ({ type: 'lowpass', from, to, q: 0.8 })
-  /** The breakdown the piano carries: the long one, or every one in a track without a long one. */
-  const pianoBreak = (sec: Section | undefined) => !!sec && sec.kind === 'break' && (!!sec.long || !sections.some((x) => x.kind === 'break' && x.long))
+  const musicLp = (from: number, to: number | null): ClipFilter => ({ type: 'lowpass', from, to, q: 0.8 })
+  /** The breakdown the loop carries: the long one, or every one in a track without a long one. */
+  const musicBreak = (sec: Section | undefined) => !!sec && sec.kind === 'break' && (!!sec.long || !sections.some((x) => x.kind === 'break' && x.long))
   /**
-   * The piano through a section: whole in the drops; in the big breakdown darker and softer while
+   * The music loop through a section: whole in the drops; in the big breakdown darker and softer while
    * the drums leave, then exposed (the track's lead) to its end; held back, low-passed, in a short
    * one, opening into what follows; announcing a drop over a build (filter opening, level rising;
    * after the big breakdown it just plays on) and over the last bars of a long intro; leaving over
    * the outro's first bars.
    */
-  const pianoIn = (sec: Section, i: number, gapBeats: number) => {
+  const musicIn = (sec: Section, i: number, gapBeats: number) => {
     const a = sec.start
     const z = a + sec.bars
     const n = sec.bars
     const next = sections[i + 1]
     const prev = sections[i - 1]
-    if (sec.kind === 'drop') pianoAt(a, z, {}, gapBeats)
-    else if (pianoBreak(sec)) {
+    if (sec.kind === 'drop') musicAt(a, z, {}, gapBeats)
+    else if (musicBreak(sec)) {
       const strip = Math.min(breakShape(a, n).layer, z)
-      if (strip > a) pianoAt(a, strip, { filter: pianoLp(PIANO_OPEN_HZ, pianoHz), gainDb: 0, gainTo: PIANO_HELD_DB })
-      pianoAt(strip, z)
+      if (strip > a) musicAt(a, strip, { filter: musicLp(MUSIC_OPEN_HZ, musicHz), gainDb: 0, gainTo: MUSIC_HELD_DB })
+      musicAt(strip, z)
     } else if (sec.kind === 'break') {
       const open = next?.kind === 'drop' || next?.kind === 'build' ? Math.min(4, Math.floor(n / 2)) : 0
-      pianoAt(a, z - open, { filter: pianoLp(pianoHz, null), gainDb: PIANO_HELD_DB })
-      if (open) pianoAt(z - open, z, { filter: pianoLp(pianoHz, PIANO_OPEN_HZ), gainDb: PIANO_HELD_DB, gainTo: 0 })
+      musicAt(a, z - open, { filter: musicLp(musicHz, null), gainDb: MUSIC_HELD_DB })
+      if (open) musicAt(z - open, z, { filter: musicLp(musicHz, MUSIC_OPEN_HZ), gainDb: MUSIC_HELD_DB, gainTo: 0 })
     } else if (sec.kind === 'build') {
-      if (pianoBreak(prev)) pianoAt(a, z)
-      else pianoAt(a, z, { filter: pianoLp(pianoHz, PIANO_OPEN_HZ), gainDb: PIANO_ANNOUNCE_DB, gainTo: 0 })
-    } else if (sec.kind === 'intro' && next?.kind === 'drop' && n >= PIANO_INTRO_CLEAN + 4) {
-      const ann = Math.min(pianoAnnounce, n - PIANO_INTRO_CLEAN)
-      pianoAt(z - ann, z, { filter: pianoLp(pianoHz, PIANO_OPEN_HZ), gainDb: PIANO_ANNOUNCE_DB, gainTo: 0 })
+      if (musicBreak(prev)) musicAt(a, z)
+      else musicAt(a, z, { filter: musicLp(musicHz, MUSIC_OPEN_HZ), gainDb: MUSIC_ANNOUNCE_DB, gainTo: 0 })
+    } else if (sec.kind === 'intro' && next?.kind === 'drop' && n >= MUSIC_INTRO_CLEAN + 4) {
+      const ann = Math.min(musicAnnounce, n - MUSIC_INTRO_CLEAN)
+      musicAt(z - ann, z, { filter: musicLp(musicHz, MUSIC_OPEN_HZ), gainDb: MUSIC_ANNOUNCE_DB, gainTo: 0 })
     } else if (sec.kind === 'outro' && prev?.kind === 'drop') {
-      const out = Math.min(PIANO_OUTRO_BARS, n)
-      pianoAt(a, a + out, { filter: pianoLp(PIANO_OPEN_HZ, pianoHz), gainDb: 0, gainTo: PIANO_ANNOUNCE_DB, fadeOut: Math.min(2, out) * BEATS_PER_BAR })
+      const out = Math.min(MUSIC_OUTRO_BARS, n)
+      musicAt(a, a + out, { filter: musicLp(MUSIC_OPEN_HZ, musicHz), gainDb: 0, gainTo: MUSIC_ANNOUNCE_DB, fadeOut: Math.min(2, out) * BEATS_PER_BAR })
     }
   }
 
@@ -2567,8 +2485,8 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
       }
     }
 
-    // ---- piano (a piano track's, in place of the stabs) ----
-    if (piano || music) pianoIn(sec, i, gap)
+    // ---- a music loop (a music loop track's, in place of the stabs) ----
+    if (music) musicIn(sec, i, gap)
 
     // ---- bass: the bassline repeats in drops; elsewhere high-passed (its sub out) or out, by the
     // track's rules ----
@@ -3304,15 +3222,11 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
       l.pan = pans[i] ?? 0
     })
   }
-  // The piano in a plate, ducking under the kick; a music loop in the room the stabs have, ducking a little.
-  for (const pianoLane of project.lanes.filter((x) => laneRole(x.name) === 'piano' || laneRole(x.name) === 'music')) {
-    const piano = laneRole(pianoLane.name) === 'piano'
-    if (piano) {
-      pianoLane.plate = true
-      delete pianoLane.room
-    } else pianoLane.room = true
-    pianoLane.duck = piano ? PIANO_DUCK : MUSIC_DUCK
-    pianoLane.duckBeats = STAB_DUCK_BEATS
+  // A music loop in the room the stabs have, ducking a little.
+  for (const musicLane of project.lanes.filter((x) => laneRole(x.name) === 'music')) {
+    musicLane.room = true
+    musicLane.duck = MUSIC_DUCK
+    musicLane.duckBeats = STAB_DUCK_BEATS
   }
   // The low end in mono: the kick's and the bass's (a kick roll's and the impacts' too).
   for (const l of project.lanes) if (MONO_ROLES.has(laneRole(l.name)!) || (padReese && laneRole(l.name) === 'pad')) l.monoBelow = MONO_BELOW_HZ
@@ -3434,12 +3348,6 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
     }[padPart]
     choices.push(`break layer: ${padReese ? 'a reese' : 'a pad'} (${padPatch.name}) ${plays}, opening into the next part`)
   }
-  if (piano) {
-    choices.push(piano.kind === 'progression'
-      ? `a piano progression, ${piano.names.join(' – ')} over ${piano.midi.bars} bars, through ${piano.preset.name}: the bassline follows it, no pad`
-      : `a piano loop on ${piano.names[0] ?? 'the key'}, through ${piano.preset.name}`)
-    choices.push('the piano: whole in the drops, carrying the big breakdown, announcing the drops')
-  }
   if (music) {
     choices.push(`a music loop, ${loopName(music.loop)} (${music.loop.bars} bar${music.loop.bars === 1 ? '' : 's'}), moved ${music.shift > 0 ? '+' : ''}${music.shift} st into ${key}, ${colorAbout(music.color)}: in place of the stabs`)
     choices.push('the music loop: whole in the drops, carrying the big breakdown, announcing the drops')
@@ -3493,7 +3401,7 @@ export function generate(all: SampleListItem[], opts: GenerateOptions, seed: num
   const zips = [...new Set(project.clips.map((c) => byId.get(c.sample.relPath)?.source_code).filter((x): x is string => !!x))].sort()
   const arc = keep.arc !== undefined ? keep.arc : arcOf(opts.references, tpl)
   if (music) picks.music = musicItem(music.loop)
-  return { seed, rngAt, project, sections, key, choices, zips, picks, bass, piano, music, rules, template: tpl?.source ?? null, mix: balance.mix, arc }
+  return { seed, rngAt, project, sections, key, choices, zips, picks, bass, music, rules, template: tpl?.source ?? null, mix: balance.mix, arc }
 }
 
 /** Places an event whose main sound ends on `endBeat` (generate's endOn). */
@@ -4120,7 +4028,7 @@ const KEY_NOTE = /^in \S+ \(made in /
  */
 export function setStabRhythm(all: SampleListItem[], opts: GenerateOptions, g: Generation, rhythm: Velocity[][]): Generation | null {
   const roles = new Set(STAB_ROLES)
-  if (!g.rules.stabs || g.rules.keys === 'piano' || g.rules.keys === 'music') return null
+  if (!g.rules.stabs || g.rules.keys === 'music') return null
   const bpm = g.project.bpm
   const r = generate(all, { ...opts, tempo: { min: bpm, max: bpm }, bass: null }, g.seed, {
     structure: g.sections, arc: g.arc ?? null, key: g.key, picks: g.picks, rules: { ...rulesOf(g), stabRhythm: rhythm },
@@ -4159,8 +4067,6 @@ export function setTrackRule(all: SampleListItem[], opts: GenerateOptions, g: Ge
   return setTrackRules(all, opts, g, { [rule]: value }, roles)
 }
 
-/** The rules a piano remake owns (what it is, and what it changes: the lead, the pad under a progression). */
-const PIANO_RULES = ['keys', 'pianoKind', 'pianoPreset', 'pianoSeed', 'padIn', 'stringsIn', 'lead'] as const
 /** The rules a music loop remake owns (what it is, which loop, and the lead). */
 const MUSIC_RULES = ['keys', 'musicLoop', 'lead'] as const
 
@@ -4178,14 +4084,9 @@ export function setTrackRules(all: SampleListItem[], opts: GenerateOptions, g: G
   // A part the remake can't play again (its module off since, its samples gone) stays as it is.
   const gone = (role: Role) => (role === 'bass' && g.bass && !r.bass)
     || (STAB_ROLES.includes(role) && g.rules.stabs && !r.rules.stabs)
-    || (role === 'strings' && !!g.picks.strings && !r.picks.strings && r.piano?.kind !== 'progression')
-    || (role === 'piano' && !!g.piano && !r.piano && r.rules.keys === 'piano')
+    || (role === 'strings' && !!g.picks.strings && !r.picks.strings)
     || (role === 'music' && !!g.music && !r.music && r.rules.keys === 'music')
   const own = new Set(Object.keys(values).flatMap((k) => [k, ...COUPLED[k] ?? []]))
-  // The piano made again (SCOPE.md §6.9a): its part and its rules are the remake's, and under a
-  // progression (before or after) the bass that follows it too.
-  const piano = roles.includes('piano')
-  if (piano) for (const k of PIANO_RULES) own.add(k)
   const music = roles.includes('music')
   if (music) for (const k of MUSIC_RULES) own.add(k)
   const next = swapGroup(g, r, new Set(roles.filter((x) => !gone(x))), own, picks, null)
@@ -4193,11 +4094,6 @@ export function setTrackRules(all: SampleListItem[], opts: GenerateOptions, g: G
     next.music = r.music ?? null
     if (r.music) next.picks = { ...next.picks, music: musicItem(r.music.loop) }
     else if (next.picks.music) next.picks = Object.fromEntries(Object.entries(next.picks).filter(([k]) => k !== 'music'))
-  }
-  if (piano) {
-    next.piano = r.piano ?? null
-    const follows = g.piano?.kind === 'progression' || r.piano?.kind === 'progression'
-    if (follows && roles.includes('bass') && r.bass) next.bass = r.bass
   }
   sameRenders(next, next.project)
   return { ...next, rules: { ...next.rules, ...values } }

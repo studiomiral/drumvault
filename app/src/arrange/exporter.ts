@@ -1,6 +1,6 @@
 // Stem export (SCOPE.md §6.5): one project folder ("Generated 08 - 124 BPM - E minor") with
 // `masters/` (the mixdown, and mastered.wav: the mixdown through Ozone 11 in the engine), `stems/`
-// (one full-length WAV per lane, named as the lane) and `midi/` (the bass or piano part, the pad
+// (one full-length WAV per lane, named as the lane) and `midi/` (the bass part, the pad
 // and each chord stab lane, named as their lanes). Every WAV has the same length and starts at the range start.
 //
 // One render pass in the common case. In 24-bit mode, once a stem would clip, the rest are only
@@ -29,7 +29,7 @@ export interface ExportOptions {
   laneIds: string[]
   /** The masters: the mixdown, and mastered.wav made from it. */
   master: boolean
-  /** The bass (or piano) part and the chord stabs as MIDI. */
+  /** The bass part, the pad and the chord stabs as MIDI. */
   midi: boolean
   /** Linear gain applied to every stem (auto-gain); 1 = none. */
   gain: number
@@ -231,23 +231,23 @@ export function exportTargets(project: Project, o: Pick<ExportOptions, 'laneIds'
 }
 
 export interface MidiPart {
-  role: 'bass' | 'piano' | 'pad' | 'stab'
+  role: 'bass' | 'pad' | 'stab'
   file: string
   /** A stab part's lane (a file per stab lane, as its stem). */
   laneId?: string
 }
 
 /**
- * The parts written as MIDI, named as their lanes: the bass, the piano and the pad (its chord, notes
+ * The parts written as MIDI, named as their lanes: the bass and the pad (its chord, notes
  * or progression; a reese its note), and every chord stab
  * lane that sounds (a stab is a one-shot played on several notes: its hits as notes, SCOPE.md §6.9).
  */
 export function midiParts(project: Project): MidiPart[] {
-  const parts: MidiPart[] = (['bass', 'piano', 'pad'] as const).flatMap((role) => {
+  const parts: MidiPart[] = (['bass', 'pad'] as const).flatMap((role) => {
     const clip = project.clips.find((c) => c.type === 'audio' && c.bass && (c.bass.role ?? 'bass') === role)
     if (!clip) return []
     const lane = project.lanes.find((l) => l.id === clip.laneId)
-    return [{ role, file: `${safeName(lane?.name ?? { bass: 'Bass', piano: 'Piano', pad: 'Pad' }[role])}.mid` }]
+    return [{ role, file: `${safeName(lane?.name ?? { bass: 'Bass', pad: 'Pad' }[role])}.mid` }]
   })
   for (const lane of project.lanes) {
     if (lane.mute || !project.clips.some((c) => c.laneId === lane.id && isStabClip(c))) continue

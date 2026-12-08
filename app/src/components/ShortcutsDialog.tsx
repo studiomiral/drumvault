@@ -32,7 +32,7 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
       ['Drag a clip edge (bottom half)', 'Extend (repeats) / trim'], ['Drag a clip edge (top half)', 'Fade in / fade out'], ['R / ⌘D', 'Duplicate after the selection (or the selected section)'],
       ['⌘X / ⌘C / ⌘V', 'Cut / copy / paste clips (paste at the playhead\'s bar)'], ['S', 'Split the selected clips at the playhead'],
       ['Right-click', 'Clip, section and empty-space commands'],
-      ['← / → (clips selected)', 'Nudge a bar (⌥: a beat)'], ['⇧← / ⇧→', 'Move the sound a beat inside its loop (the clip stays)'], ['⇧↑ / ⇧↓', 'Melodic clips an octave up / down (bass, pad, piano, strings, stabs)'], ['⌫', 'Delete'], ['⌘Z / ⇧⌘Z', 'Undo / redo'],
+      ['← / → (clips selected)', 'Nudge a bar (⌥: a beat)'], ['⇧← / ⇧→', 'Move the sound a beat inside its loop (the clip stays)'], ['⇧↑ / ⇧↓', 'Melodic clips an octave up / down (bass, pad, strings, stabs)'], ['⌫', 'Delete'], ['⌘Z / ⇧⌘Z', 'Undo / redo'],
       ['Double-click a pattern', 'Step editor (click cycles full → medium → soft → off)'],
       ['Double-click a bass clip', 'Piano roll: edits change every clip of that bassline'],
       ['Drag in the top band', 'Add a section marker; click it to select its clips'],

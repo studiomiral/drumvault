@@ -30,11 +30,11 @@ const clip = (id: string) => useProject.getState().project.clips.find((c) => c.i
 
 describe('octaveSelection', () => {
   it('moves the melodic clips of a selection an octave, the drums and FX not', () => {
-    load([rendered('bass', 'bass'), rendered('pad', 'pad', -2), rendered('piano', 'piano'), pattern('stab', 'chord_stab', -3),
+    load([rendered('bass', 'bass'), rendered('pad', 'pad', -2), rendered('strings', 'strings'), pattern('stab', 'chord_stab', -3),
       pattern('kick', 'kick'), pattern('hit', 'fx_impact'), rendered('vocal', 'vocal'), rendered('music', 'music', 2)])
     expect(octaveSelection(1)).toBe(4)
     const b = (id: string) => (clip(id) as AudioClip).bass!
-    expect([b('bass').transpose, b('pad').transpose, b('piano').transpose]).toEqual([12, 10, 12])
+    expect([b('bass').transpose, b('pad').transpose, b('strings').transpose]).toEqual([12, 10, 12])
     expect(clip('pad').sample.relPath).toBe(bassPath(b('pad'), 124))
     expect(clip('stab').pitch).toBe(9)
     expect(clip('kick').pitch).toBeUndefined()

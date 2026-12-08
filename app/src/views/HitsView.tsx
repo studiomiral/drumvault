@@ -39,13 +39,6 @@ const TEXT = {
       + '"808_F#"), else from its pitch. Generate can play a track\'s bassline with one of them instead of a Serum patch, '
       + 'like a sampler: every note is the sample played higher or lower. If a bass sounds out of key, fix its note here.',
   },
-  piano: {
-    title: 'Piano samples', one: 'piano sample', many: 'piano samples', empty: 'Drop your piano one-shots here: one note per file.',
-    drop: 'Drop piano one-shots: audio files, folders or zips',
-    about: 'One piano note per file (up to 12 s of its ring), trimmed and copied into the library. Its note comes from the '
-      + 'file name ("Grand Piano C#", "Keys_F"), else from its pitch. Generate doesn\'t play piano yet: once it does, it plays '
-      + 'a part with one of them like a sampler, as for the bass. If one is read wrong, fix its note here.',
-  },
   ambience: {
     title: 'Ambience', one: 'texture', many: 'textures', empty: 'Drop long textures here: vinyl crackle, tape hiss, room tone, crowds, field recordings, or tonal beds: drones and soft pads.',
     drop: 'Drop textures: audio files, folders or zips',
@@ -66,8 +59,8 @@ const TEXT = {
 
 export type HitKind = Exclude<HitItem['kind'], 'drone'>
 
-/** The Sounds page's tab of each kind (Bass and Piano: their tab's samples). */
-const VIEW_OF = { disco: 'hits', stab: 'stabs', strings: 'strings', bass: 'basses', piano: 'piano', ambience: 'ambience' } as const
+/** The Sounds page's tab of each kind (Bass: its tab's samples). */
+const VIEW_OF = { disco: 'hits', stab: 'stabs', strings: 'strings', bass: 'basses', ambience: 'ambience' } as const
 
 /** The samples of a kind (loaded again when the library changes). */
 export function useKindHits(kind: HitKind): { hits: HitItem[]; loaded: boolean } {
@@ -113,7 +106,7 @@ export function useHitImport(kind: HitKind): { add: (paths: string[]) => Promise
 /**
  * A Sounds tab of one kind of sample (SCOPE.md §6.8–6.10a): Drop Hits (stabs, brass hits and the
  * like, dropped on the 1 at key moments), Chord Stabs (the stabs every track plays), Strings (long
- * string samples), Ambience (textures). Bass and Piano show their samples beside their MIDI
+ * string samples), Ambience (textures). Bass shows its samples beside its MIDI
  * (InstrumentView).
  */
 export function HitsView({ kind }: { kind: HitKind }) {
@@ -159,7 +152,7 @@ export function HitsView({ kind }: { kind: HitKind }) {
 
 /**
  * A kind's samples: the drop zone and the list, each with its key (or note) to correct, to play
- * and to remove. A tab of its own (Chord Stabs, Drop Hits, …) or a part of Bass and Piano.
+ * and to remove. A tab of its own (Chord Stabs, Drop Hits, …) or a part of Bass.
  */
 export function HitsSection({ kind, hits, loaded, search, add, busy, dragging }: {
   kind: HitKind

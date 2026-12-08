@@ -97,7 +97,7 @@ describe('eq: the lanes of a generated track', () => {
     expect(bare.lanes[0].eq!.bands.map((b) => b.type)).toEqual(['highpass'])
   })
 
-  it('dips the low mids of the held music (stabs, pads, piano, strings), not the drums', () => {
+  it('dips the low mids of the held music (stabs, pads, strings), not the drums', () => {
     const chord = sample('chord.wav', 'chord_stab', tilt(-1))
     const all = new Map([...by, [chord.rel_path, chord]])
     const project = { bpm: 120, lanes: [lane('s', 'Stab'), lane('p', 'Pad'), lane('h', 'Hats')],

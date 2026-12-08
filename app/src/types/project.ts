@@ -38,8 +38,6 @@ export interface Lane {
   monoBelow?: number
   /** The lane's reverb is a short room (what stabs sit in) instead of the hall of the reverb builds. */
   room?: boolean
-  /** The lane's reverb is a plate (bright, a second and a half: what the piano plays in); over `room`. */
-  plate?: boolean
   /**
    * The lane's level in the generated mix (SCOPE.md §6.6): dB that bring its samples to their
    * place in the balance, on top of `volumeDb` (the slider stays the producer's).
@@ -160,12 +158,12 @@ interface ClipBase {
 /** What a bass clip renders: an imported MIDI part through a Serum 2 preset (SCOPE.md §6.7). */
 export interface BassRender {
   /**
-   * Absent on older bass projects. Strings (§6.10), vocal phrases (§6.11) and piano parts (§6.9a)
+   * Absent on older bass projects. Strings (§6.10) and vocal phrases (§6.11)
    * share the render pipeline; keys parts, Serum chord stabs and drones only in tracks made before they were removed.
    */
-  role?: 'bass' | 'piano' | 'keys' | 'stab' | 'drone' | 'strings' | 'vocal' | 'pad' | 'ambience' | 'music'
+  role?: 'bass' | 'keys' | 'stab' | 'drone' | 'strings' | 'vocal' | 'pad' | 'ambience' | 'music'
   keyLabel?: string | null
-  /** Absolute path of the .SerumPreset; strings' is a Strings page sample, a sampled bass's or piano's its one-shot (library-relative). */
+  /** Absolute path of the .SerumPreset; strings' is a Strings page sample, a sampled bass's its one-shot (library-relative). */
   preset: string
   presetName: string
   midiId: number

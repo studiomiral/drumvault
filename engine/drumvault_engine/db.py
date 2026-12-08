@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 
 # Library folders renamed since libraries were made with them (old → new), moved when a library opens.
 RENAMED_FOLDERS = {"Disco Hits": "Drop Hits"}
@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS removed_samples (
 CREATE TABLE IF NOT EXISTS midi_files (
   id INTEGER PRIMARY KEY,
   file_name TEXT, rel_path TEXT UNIQUE, original_path TEXT, file_sha1 TEXT UNIQUE,
-  role TEXT,                        -- "bass" | "piano" | "other"
+  role TEXT,                        -- "bass" | "other" ("piano": removed in v23)
   bars INTEGER, key_label TEXT, key_camelot TEXT,
   notes TEXT,                       -- JSON [[start beats, length beats, pitch, velocity], ...]
   favorite INTEGER DEFAULT 0,
@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS midi_files (
 -- chord stabs (v12) the same way, in <Library>/Chord Stabs/.
 CREATE TABLE IF NOT EXISTS hits (
   id INTEGER PRIMARY KEY,
-  kind TEXT DEFAULT 'disco',        -- "disco" (a Drop Hits page sample) | "stab" (Chord Stabs) | "strings" (Strings) | "bass" | "piano" (one-note samples on the Bass and Piano tabs) | "ambience" ("drone": older, unused)
+  kind TEXT DEFAULT 'disco',        -- "disco" (a Drop Hits page sample) | "stab" (Chord Stabs) | "strings" (Strings) | "bass" (one-note samples on the Bass tab) | "ambience" ("drone": older, unused; "piano": removed in v23)
   file_name TEXT, rel_path TEXT UNIQUE, original_path TEXT, file_sha1 TEXT UNIQUE,
   key_label TEXT, key_camelot TEXT,
   key_source TEXT,                  -- "name" (in the file name) | "detected" (from the audio) | "manual"
@@ -177,6 +177,8 @@ class LibraryDB:
             # cut, so a fill moved a bar later was placed a bar into the drop. Measured again
             # (body and shape) by analyze_library.
             self.conn.execute("UPDATE samples SET shape = NULL WHERE kind = 'event' AND COALESCE(shift_beats, 0) != 0")
+        if before < 23:
+            self._drop_piano()
         self._rename_folders()
         self.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)",
                           (str(SCHEMA_VERSION),))
@@ -237,6 +239,25 @@ class LibraryDB:
             self.conn.execute("ALTER TABLE hits ADD COLUMN bpm REAL")
         if "genre" not in hit_cols:  # v21: genres, everything from before house
             self.conn.execute("ALTER TABLE hits ADD COLUMN genre TEXT DEFAULT 'house'")
+
+    def _drop_piano(self) -> None:
+        """v23: the piano was removed (Generate plays stabs or a music loop). The Piano tab's MIDI and
+        one-shots go, file and row, with the piano renders; their folders too once empty."""
+        import shutil
+        with self._lock:
+            rows = [*self.conn.execute("SELECT rel_path FROM midi_files WHERE role = 'piano'"),
+                    *self.conn.execute("SELECT rel_path FROM hits WHERE kind = 'piano'")]
+            for r in rows:
+                if r["rel_path"] and ".." not in PurePosixPath(r["rel_path"]).parts:
+                    (self.library / r["rel_path"]).unlink(missing_ok=True)
+            self.conn.execute("DELETE FROM midi_files WHERE role = 'piano'")
+            self.conn.execute("DELETE FROM hits WHERE kind = 'piano'")
+        shutil.rmtree(library_dir(self.library) / "piano", ignore_errors=True)
+        for folder in ("MIDI/Piano", "Piano Samples"):
+            try:
+                (self.library / folder).rmdir()
+            except OSError:
+                pass
 
     def _rename_folders(self) -> None:
         """Library folders renamed (v20: Disco Hits → Drop Hits): every file moves to the new folder (as

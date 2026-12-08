@@ -564,7 +564,7 @@ export function Timeline({ onMarkerEdit }: { onMarkerEdit: (m: Marker, x: number
             'separator' as const,
           ] : []),
           ...(selClips.some(canOctave) ? [
-            { label: 'Octave up', shortcut: '⇧↑', title: 'The melodic clips in the selection (bass, pad, piano, strings, stabs, drop hits)', onClick: () => octaveSelection(1) },
+            { label: 'Octave up', shortcut: '⇧↑', title: 'The melodic clips in the selection (bass, pad, strings, stabs, drop hits)', onClick: () => octaveSelection(1) },
             { label: 'Octave down', shortcut: '⇧↓', onClick: () => octaveSelection(-1) },
             'separator' as const,
           ] : []),

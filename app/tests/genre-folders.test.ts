@@ -17,7 +17,7 @@ vi.mock('../src/api', () => ({
 }))
 
 const { tabsOf, useApp } = await import('../src/store/app')
-const { bassSettings, loadBass, padsSettings, pianoSettings, plucksSettings, saveBassSettings, savePadsSettings, savePianoSettings, savePlucksSettings, useBass } = await import('../src/store/bass')
+const { bassSettings, loadBass, padsSettings, plucksSettings, saveBassSettings, savePadsSettings, savePlucksSettings, useBass } = await import('../src/store/bass')
 
 const use = (s: AppSettings) => {
   saved = s
@@ -62,24 +62,10 @@ describe('Serum 2 folders per genre (SCOPE.md §5.18)', () => {
     expect(bassSettings().octaves).toEqual({ '/serum/House Bass/a.SerumPreset': 12 })
   })
 
-  it('gives the Piano tab its own folders in every genre, house included', async () => {
-    expect(pianoSettings().folders).toEqual([])
-    await savePianoSettings({ folders: ['House Keys'] })
-    expect(pianoSettings().folders).toEqual(['House Keys'])
-    expect(saved.genreFolders?.house?.piano).toEqual(['House Keys'])
-    use({ ...saved, genre: 'organic' })
-    expect(pianoSettings().folders).toEqual([])
-    await savePianoSettings({ folders: ['Felt Piano'] })
-    await loadBass()
-    expect(useBass.getState().pianoPresets.map((p) => p.folder)).toEqual(['Felt Piano'])
-    use({ ...saved, genre: 'house' })
-    expect(pianoSettings().folders).toEqual(['House Keys'])
-  })
-
   it('shows the Sounds tabs without MIDI, Plucks only for organic and Music Loops only for house', () => {
     const labels = (g: string) => tabsOf('sounds', g).map((t) => t.label)
-    expect(labels('house')).toEqual(['Chord Stabs', 'Drop Hits', 'Strings', 'Bass', 'Pads', 'Piano', 'Ambience', 'Vocal Loops', 'Music Loops'])
-    expect(labels('organic')).toEqual(['Chord Stabs', 'Drop Hits', 'Strings', 'Bass', 'Pads', 'Piano', 'Plucks', 'Ambience', 'Vocal Loops'])
+    expect(labels('house')).toEqual(['Chord Stabs', 'Drop Hits', 'Strings', 'Bass', 'Pads', 'Ambience', 'Vocal Loops', 'Music Loops'])
+    expect(labels('organic')).toEqual(['Chord Stabs', 'Drop Hits', 'Strings', 'Bass', 'Pads', 'Plucks', 'Ambience', 'Vocal Loops'])
   })
 
   it('shares the starred patches between the genres', async () => {

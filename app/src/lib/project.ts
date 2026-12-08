@@ -2,7 +2,7 @@
 
 import type { SampleListItem } from '../types/api'
 import { DEFAULT_GENRE, GENRES, type Category, type Genre } from '../types/engine'
-import type { AudioClip, Clip, Lane, Marker, PatternClip, Project, SampleRef, Velocity } from '../types/project'
+import type { AudioClip, Clip, GenerationMeta, Lane, Marker, PatternClip, Project, SampleRef, Velocity } from '../types/project'
 
 export const BEATS_PER_BAR = 4
 export const STEPS_PER_BEAT = 4
@@ -323,9 +323,34 @@ function renamed(p: Partial<Project>): Partial<Project> {
   return p
 }
 
+/**
+ * A project saved with a piano (removed, SCOPE.md §6.9a): its Piano lane goes with its clips, and
+ * its generation forgets the part (the rules, the lead, the choices that told of it).
+ */
+function withoutPiano(p: Partial<Project>): Partial<Project> {
+  const pianoClip = (c: Clip) => c.type === 'audio' && (c.bass?.role as string | undefined) === 'piano'
+  const gone = new Set((p.lanes ?? []).filter((l) => l.name === 'Piano' || (p.clips ?? []).some((c) => c.laneId === l.id && pianoClip(c))).map((l) => l.id))
+  if (gone.size) {
+    p.lanes = (p.lanes ?? []).filter((l) => !gone.has(l.id))
+    p.clips = (p.clips ?? []).filter((c) => !gone.has(c.laneId))
+  }
+  if (p.clips?.some(pianoClip)) p.clips = p.clips.filter((c) => !pianoClip(c))
+  const g = p.generation as (GenerationMeta & { piano?: unknown }) | undefined
+  if (g) {
+    delete g.piano
+    if (g.rules) {
+      for (const k of ['pianoKind', 'pianoPreset', 'pianoSeed']) delete g.rules[k]
+      if (g.rules.keys === 'piano') delete g.rules.keys
+      if (g.rules.lead === 'piano') g.rules.lead = null
+    }
+    if (g.choices) g.choices = g.choices.filter((c) => !/^(a piano |the piano:)/.test(c))
+  }
+  return p
+}
+
 /** Parse and validate a .dvproj file; fills in fields added in later versions. */
 export function parseProject(text: string): Project {
-  const p = renamed(JSON.parse(text) as Partial<Project>)
+  const p = withoutPiano(renamed(JSON.parse(text) as Partial<Project>))
   if (p.format !== 'drumvault-project') throw new Error('Not a Warehouse project')
   if (p.version !== 1) throw new Error(`Unsupported project version ${p.version}`)
   const now = new Date().toISOString()

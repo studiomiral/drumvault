@@ -1,5 +1,5 @@
 // Music loops in a generated track (SCOPE.md §6.11b): a loop from the Music Loops page played by
-// some house tracks in place of the chord stabs, as the track's lead (placed like the piano). It is
+// some house tracks in place of the chord stabs, as the track's lead. It is
 // never heard as recorded: always moved 1 to 3 semitones into the track key (so a track in its
 // own key, or the relative one, doesn't get it) and coloured by an EQ and a soft saturation drawn
 // for the track, both baked into its render (the engine's musicloop.render).
@@ -11,7 +11,7 @@ import type { BassRender } from '../types/project'
 import { hitTranspose } from './disco'
 import type { Rng } from './rng'
 
-/** Share of house tracks that play a music loop when one fits and the track plays no piano. */
+/** Share of house tracks that play a music loop when one fits. */
 export const MUSIC_CHANCE = 1 / 3
 /** A loop moves at most this far into the track key (semitones, the nearest way)… */
 export const MUSIC_MAX_SHIFT = 3

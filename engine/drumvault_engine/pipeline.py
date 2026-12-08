@@ -354,7 +354,7 @@ def process_zip(zip_path: Path | str | None, settings: Settings, *, reprocess: b
             db.update_zip(zid, status="processing")
         else:
             if zipio.is_midi_zip(zip_path):
-                raise PipelineError("midi_zip", f"{zip_path.name} holds MIDI files, not stems: add it on the Bass or Piano tab of Sounds")
+                raise PipelineError("midi_zip", f"{zip_path.name} holds MIDI files, not stems: add it on the Bass tab of Sounds")
             code = naming.source_code(db.next_source_number("S"))
             zid = db.insert_zip(source_code=code, file_name=zip_path.name, file_sha1=sha1,
                                 original_path=str(zip_path.resolve()), status="processing", genre=settings.genre)
@@ -849,15 +849,14 @@ def _track_key(db: LibraryDB, label: str) -> tuple[str | None, str | None]:
     return None, None
 
 
-MIDI_ROLES = {"bass": "Bass", "piano": "Piano"}
+MIDI_ROLES = {"bass": "Bass"}
 
 
 def import_midi(settings: Settings, paths: list[str], role: str = "bass") -> dict:
-    """Add MIDI parts to learn from (the Bass and Piano tabs, SCOPE.md §6.7) from loose .mid files,
-    MIDI zips (a track's parts) and folders of either. Every file added has the `role` of the tab
-    (copied to MIDI/Bass/ or MIDI/Piano/, indexed with bars and key); from a zip with several parts
-    only the ones named for it are kept (bass: "Bass", "Sub"; piano: "Piano", "Keys", "Rhodes",
-    "Organ", not "Chords"), the others are counted as ignored. Files already imported are skipped.
+    """Add basslines to learn from (the Bass tab, SCOPE.md §6.7) from loose .mid files, MIDI zips
+    (a track's parts) and folders of either. Every file added has the `role` of the tab (copied to
+    MIDI/Bass/, indexed with bars and key); from a zip with several parts only the ones named for
+    it are kept ("Bass", "Sub"), the others are counted as ignored. Files already imported are skipped.
 
     A zip's part is named after the zip ("83686 Bass") and gets the key of the processed
     stem zip with the same name if there is one, else the key all the zip's parts together
@@ -916,7 +915,7 @@ def import_midi(settings: Settings, paths: list[str], role: str = "bass") -> dic
                 if not info.notes:
                     failed.append(f"{name}: no notes")
                     continue
-                if label and len(members) > 1 and not (midimod.named_role(name) == "bass" if role == "bass" else midimod.is_piano_part(name)):
+                if label and len(members) > 1 and midimod.named_role(name) != "bass":
                     ignored += 1   # the zip's other parts (leads, strings, …) only help find its key
                     continue
                 sha1 = hashlib.sha1(data).hexdigest()
@@ -1010,7 +1009,7 @@ def render_bass(settings: Settings, preset: str, midi_id: int, transpose: int, b
     from . import midi as midimod, serum
     from .midi import Note
     lib = Path(settings.library_path)
-    if not out_rel.startswith((".drumvault/bass/", ".drumvault/piano/", ".drumvault/keys/", ".drumvault/stabs/", ".drumvault/drones/", ".drumvault/strings/", ".drumvault/vocals/", ".drumvault/pads/", ".drumvault/ambience/", ".drumvault/music/")) or ".." in Path(out_rel).parts or not out_rel.endswith(".wav"):
+    if not out_rel.startswith((".drumvault/bass/", ".drumvault/keys/", ".drumvault/stabs/", ".drumvault/drones/", ".drumvault/strings/", ".drumvault/vocals/", ".drumvault/pads/", ".drumvault/ambience/", ".drumvault/music/")) or ".." in Path(out_rel).parts or not out_rel.endswith(".wav"):
         raise PipelineError("bad_path", f"Bad bass render path: {out_rel}")
     out = lib / out_rel
     if out_rel.startswith(".drumvault/vocals/"):
@@ -1037,11 +1036,9 @@ def render_bass(settings: Settings, preset: str, midi_id: int, transpose: int, b
             return {"path": out_rel, "cached": True}
         raise PipelineError("not_found", f"An older track's drone can't be made again: {out_rel}")
     stab = out_rel.startswith(".drumvault/stabs/")
-    # A piano part (SCOPE.md §6.7c): chords, through a Serum piano patch or a Piano tab one-shot played with as many voices.
-    piano = out_rel.startswith(".drumvault/piano/")
     _drop_stale_bass_renders(out.parent, STAB_RENDER_VERSION if stab else BASS_RENDER_VERSION)
     from . import basssample
-    sampled = (out_rel.startswith(".drumvault/bass/") and basssample.is_sample(preset)) or (piano and basssample.is_piano_sample(preset))
+    sampled = out_rel.startswith(".drumvault/bass/") and basssample.is_sample(preset)
     row = None
     if midi_id >= 1:
         with LibraryDB(lib) as db:
@@ -1054,7 +1051,7 @@ def render_bass(settings: Settings, preset: str, midi_id: int, transpose: int, b
     if sampled and ".." in Path(preset).parts:
         raise PipelineError("bad_path", f"Bad bass sample path: {preset}")
     if not src.exists():
-        raise PipelineError("not_found", f"{('Piano sample' if piano else 'Bass sample') if sampled else 'Serum preset'} not found: {preset}")
+        raise PipelineError("not_found", f"{'Bass sample' if sampled else 'Serum preset'} not found: {preset}")
     midi_file = lib / row["rel_path"] if row is not None else None
     newest = max(src.stat().st_mtime, midi_file.stat().st_mtime if midi_file is not None and midi_file.exists() else 0)
     if out.exists() and out.stat().st_mtime >= newest:
@@ -1066,7 +1063,7 @@ def render_bass(settings: Settings, preset: str, midi_id: int, transpose: int, b
         parts = midimod.apply_groove(parts, groove, settings.thresholds.midi_groove_tolerance)
     sr = settings.output_sample_rate
     if sampled:
-        # A Bass (or Piano) tab one-shot plays the line like a sampler (basssample.py): its own note
+        # A Bass tab one-shot plays the line like a sampler (basssample.py): its own note
         # is its key's root (corrected by its pitch fix), else read from its sound.
         with LibraryDB(lib) as db:
             hit = db.hit_by_path(preset)
@@ -1075,17 +1072,16 @@ def render_bass(settings: Settings, preset: str, midi_id: int, transpose: int, b
             pc = (keymod.parse_label(hit["key_label"])[0] - int(hit["pitch_fix"] or 0)) % 12
         if pc is None:
             a = load(src)
-            pc = basssample.sample_pitch_class(a.data.mean(axis=1), a.sr, settings, piano=piano)
+            pc = basssample.sample_pitch_class(a.data.mean(axis=1), a.sr, settings)
         if pc is None:
-            what, tab = ("piano", "Piano") if piano else ("bass", "Bass")
-            raise PipelineError("no_pitch", f"The {what} sample has no note to play from: {Path(preset).name} (set its note on the {tab} tab)")
-        data = basssample.render(settings, preset, parts, pc, bpm, loop_bars, poly=piano)
+            raise PipelineError("no_pitch", f"The bass sample has no note to play from: {Path(preset).name} (set its note on the Bass tab)")
+        data = basssample.render(settings, preset, parts, pc, bpm, loop_bars)
     else:
         try:
             # A chord stab part plays exactly the step sequencer's notes: the preset's own arp and
             # clip player (their own notes, on their own grid) stay off.
             data = serum.host(settings.serum_plugin, settings.serum_plugin_name).render_loop(
-                src, parts, bpm, loop_bars, sr, sequencers=not (stab or piano))
+                src, parts, bpm, loop_bars, sr, sequencers=not stab)
         except serum.SerumError as e:
             raise PipelineError("serum", str(e)) from e
     if float(np.abs(data).max(initial=0.0)) > 1e-5:
@@ -1175,7 +1171,7 @@ def _render_strings(settings: Settings, source: str, transpose: int, bpm: float,
 
 # What the app makes for its projects and generations, rendered again whenever it's gone: the bass
 # and strings parts, and FX stretched to other tempos (and older tracks' keys, stab and drone parts).
-RENDER_DIRS = ("bass", "piano", "keys", "stabs", "drones", "strings", "music", "tempo")
+RENDER_DIRS = ("bass", "keys", "stabs", "drones", "strings", "music", "tempo")
 
 
 def clean_renders(settings: Settings, keep: list[str], dry_run: bool = False, recent_s: float = 600.0) -> dict:

@@ -98,7 +98,7 @@ export function MusicLoopsView() {
             <span className="block text-text font-medium">{busy ? 'Importing… (each loop is cut and its key read: a moment)' : 'Drop music loops: audio files or folders'}</span>
             <span className="block mt-1 text-[12px] text-muted">
               Chord, keys, guitar or synth loops, cut to their whole bars (the tempo from the name, else from the length; the key from the name, else
-              heard). With the Music Loops module on, {Math.round(MUSIC_CHANCE * 100)} % of new house tracks without a piano play one in place of the
+              heard). With the Music Loops module on, {Math.round(MUSIC_CHANCE * 100)} % of new house tracks play one in place of the
               chord stabs: within {MUSIC_MAX_BPM} BPM of their tempo, and never as recorded: always moved 1–{MUSIC_MAX_SHIFT} semitones into the
               track key (a track in the loop's own key doesn't get it) and coloured with an EQ and saturation of its own. Once a track with it is
               exported, it's used: never offered again.

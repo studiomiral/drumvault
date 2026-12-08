@@ -65,15 +65,6 @@ def test_bass_notes_follow_the_groove():
     assert out[2] == notes[2]  # off the 16th grid: left alone
 
 
-def test_a_spread_chord_moves_with_the_groove():
-    # A piano chord spread over a few milliseconds (each note 0.008 beats after the one under it) on a swung 16th.
-    g = [0.0, 0.25] * 8
-    chord = [Note(0.25 + k * 0.008, 0.5, 60 + 4 * k, 100) for k in range(4)]
-    out = apply_groove(chord, g, Thresholds().midi_groove_tolerance)
-    for n, o in zip(chord, out):
-        assert o.start == pytest.approx(n.start + 0.0625)
-
-
 def _bars(levels: list[float], bpm: float = BPM, sr: int = 8000) -> np.ndarray:
     bar = int(round(240 / bpm * sr))
     rng = np.random.default_rng(0)

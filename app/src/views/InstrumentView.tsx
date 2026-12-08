@@ -7,16 +7,15 @@ import { useApp } from '../store/app'
 import { hitWords, HitsSection, useHitImport, useKindHits } from './HitsView'
 import { MidiSection, useMidi, useMidiImport, type MidiRole } from './MidiSection'
 
-const VIEW = { bass: 'basses', piano: 'piano' } as const
-const MIDI_WORDS: Record<MidiRole, [string, string]> = { bass: ['bassline', 'basslines'], piano: ['piano part', 'piano parts'] }
+const VIEW = { bass: 'basses' } as const
+const MIDI_WORDS: Record<MidiRole, [string, string]> = { bass: ['bassline', 'basslines'] }
 
 const count = (n: number, [one, many]: [string, string]) => `${n} ${n === 1 ? one : many}`
 
 /**
- * Sounds → Bass and Sounds → Piano (SCOPE.md §6.7, §6.7a): everything an instrument plays and
- * learns from on one tab. Its Serum 2 patches (the folders it draws them from), its one-shot
- * samples (one note per file, played like a sampler), and the MIDI Generate learns its parts from.
- * Each part has its own drop zone. Generate plays the bass; the piano is collected for it.
+ * Sounds → Bass (SCOPE.md §6.7, §6.7a): everything the bass plays and learns from on one tab.
+ * Its Serum 2 patches (the folders it draws them from), its one-shot samples (one note per file,
+ * played like a sampler), and the MIDI Generate learns its lines from. Each part has its own drop zone.
  */
 export function InstrumentView({ role }: { role: MidiRole }) {
   const setView = useApp((s) => s.setView)

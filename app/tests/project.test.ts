@@ -123,6 +123,23 @@ describe('project model', () => {
     expect(back.generation?.zips).toEqual(['S0001', 'Drop Hits'])
     expect(back.generation?.choices).toEqual(['drop hit Brass Hit F on every drop', 'kick: four on the floor'])
   })
+
+  it('opens a track made with a piano without it: no Piano lane, clips or rules', () => {
+    const p = newProject('Old piano', 124)
+    const kick = makeClip(sample('oneshot', 'kick'), p.lanes[0].id, 0)
+    const old = JSON.parse(serializeProject(p))
+    old.lanes.push({ ...p.lanes[1], id: 'piano-lane', name: 'Piano', plate: true })
+    const render = { role: 'piano', preset: '/p/Grand.SerumPreset', presetName: 'Grand', midiId: -5, midiName: 'Piano', transpose: 0 }
+    old.clips = [kick, { ...makeClip(sample('loop', 'melodic', 4), 'piano-lane', 0), bass: render }]
+    old.generation = { piano: { kind: 'loop' }, rules: { keys: 'piano', pianoKind: 'loop', pianoPreset: '/p/Grand.SerumPreset', pianoSeed: 3, lead: 'piano', stabs: true },
+      choices: ['a piano loop on Am, through Grand', 'the piano: whole in the drops, carrying the big breakdown, announcing the drops', 'kick: four on the floor'] }
+    const back = parseProject(JSON.stringify(old))
+    expect(back.lanes.some((l) => l.name === 'Piano')).toBe(false)
+    expect(back.clips.map((c) => c.id)).toEqual([kick.id])
+    expect(back.generation).not.toHaveProperty('piano')
+    expect(back.generation?.rules).toEqual({ lead: null, stabs: true })
+    expect(back.generation?.choices).toEqual(['kick: four on the floor'])
+  })
 })
 
 describe('undo history', () => {

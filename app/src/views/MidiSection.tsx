@@ -9,9 +9,9 @@ import { loadBass } from '../store/bass'
 import { learnBass, type BassModel } from '../generate/bassline'
 import type { MidiItem } from '../types/api'
 
-export type MidiRole = 'bass' | 'piano'
+export type MidiRole = 'bass'
 
-const COLOR: Record<MidiRole, string> = { bass: '#fda4af', piano: '#a5b4fc' }
+const COLOR: Record<MidiRole, string> = { bass: '#fda4af' }
 
 const TEXT: Record<MidiRole, { one: string; many: string; drop: string; about: string; empty: string }> = {
   bass: {
@@ -20,13 +20,6 @@ const TEXT: Record<MidiRole, { one: string; many: string; drop: string; about: s
       + 'Learning material only: Generate never plays these files as they are. Every file dropped here counts as '
       + 'bass; from a zip with several parts, only the parts named for the bass.',
     empty: 'Drop your own basslines here.',
-  },
-  piano: {
-    one: 'piano part', many: 'piano parts', drop: 'Drop piano MIDI: .mid files, folders or zips',
-    about: 'House piano riffs for Generate to learn from once it writes piano (not yet: they are collected here for it). '
-      + 'Learning material only: Generate will never play these files as they are. Every file dropped here counts as '
-      + 'piano; from a zip with several parts, only the parts named piano, keys, e-piano, Rhodes, Wurli, organ or clav (not "Chords").',
-    empty: 'Drop your own piano riffs here.',
   },
 }
 
@@ -63,9 +56,8 @@ export function useMidiImport(role: MidiRole): { add: (paths: string[]) => Promi
 }
 
 /**
- * The MIDI of a Sounds tab (SCOPE.md §6.7): basslines on Bass, piano parts on Piano, to learn
- * from. Generate never plays these files; it writes new parts from what they have in common (the
- * bass now, the piano once it writes piano).
+ * The MIDI of a Sounds tab (SCOPE.md §6.7): basslines on Bass, to learn from. Generate never
+ * plays these files; it writes new parts from what they have in common.
  */
 export function MidiSection({ role, items, search, add, busy }: {
   role: MidiRole

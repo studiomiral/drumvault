@@ -1,4 +1,4 @@
-// MIDI files for the stem export (SCOPE.md §6.5): the bass and piano parts as notes (to play
+// MIDI files for the stem export (SCOPE.md §6.5): the bass and pad parts as notes (to play
 // with the real Serum patch in Logic, §6.7), each chord stab lane as one note per hit (the chord's
 // root as it plays, §6.9), and a markers file (tempo, 4/4 and the section markers).
 
@@ -55,8 +55,8 @@ export interface PlacedNote {
   velocity: number
 }
 
-/** The notes the project's bass (or piano, or pad) clips play: each clip's MIDI looped from its trim, transposed, cut at the clip end. */
-export function bassNotes(project: Project, midis: MidiItem[], role: 'bass' | 'piano' | 'pad' = 'bass'): PlacedNote[] {
+/** The notes the project's bass (or pad) clips play: each clip's MIDI looped from its trim, transposed, cut at the clip end. */
+export function bassNotes(project: Project, midis: MidiItem[], role: 'bass' | 'pad' = 'bass'): PlacedNote[] {
   const out: PlacedNote[] = []
   for (const c of project.clips as Clip[]) {
     if (c.type !== 'audio' || !c.bass || (c.bass.role ?? 'bass') !== role) continue

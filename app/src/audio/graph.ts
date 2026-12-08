@@ -82,8 +82,8 @@ export function createLaneNodes(ctx: BaseAudioContext, dest: AudioNode): LaneNod
   return { gain, duck, pan, eq: [], eqShape: '', out, dest }
 }
 
-/** The reverb a lane sends to: a plate, a short room, else the hall of the reverb builds. */
-export const laneVerbKind = (lane: Lane): ReverbKind => (lane.plate ? 'plate' : lane.room ? 'room' : 'hall')
+/** The reverb a lane sends to: a short room, else the hall of the reverb builds. */
+export const laneVerbKind = (lane: Lane): ReverbKind => (lane.room ? 'room' : 'hall')
 
 /** Which reverb the lane sends to: a reverb made as another kind is dropped (the next send makes the right one). */
 export function setLaneVerbKind(nodes: LaneNodes, kind: ReverbKind): void {

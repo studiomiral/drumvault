@@ -10,12 +10,12 @@ import { loadVocals } from '../store/vocals'
 import type { SpliceCandidate, SpliceScan } from '../types/api'
 
 type Kind = SpliceCandidate['kind']
-/** Where a sound can go: a suggested page, or Piano (never suggested: picked by hand). */
-type Target = Kind | 'piano'
-const PAGE: Record<Target, string> = { stab: 'Chord Stabs', disco: 'Drop Hits', strings: 'Strings', bass: 'Bass', piano: 'Piano', ambience: 'Ambience', vocal: 'Vocal Loops' }
+/** Where a sound can go: a suggested page. */
+type Target = Kind
+const PAGE: Record<Target, string> = { stab: 'Chord Stabs', disco: 'Drop Hits', strings: 'Strings', bass: 'Bass', ambience: 'Ambience', vocal: 'Vocal Loops' }
 const KINDS: Kind[] = ['stab', 'disco', 'strings', 'bass', 'ambience', 'vocal']
 /** The other pages a sound can go on instead (a vocal is a take, not a hit: only its own page). */
-const OTHERS = (k: Kind): Target[] => (k === 'vocal' ? [] : [...KINDS.filter((x) => x !== k && x !== 'vocal'), 'piano'])
+const OTHERS = (k: Kind): Target[] => (k === 'vocal' ? [] : KINDS.filter((x) => x !== k && x !== 'vocal'))
 type Filter = 'all' | Kind
 
 /** One voice for listening to a file in the Splice folder (it isn't in the library, so not the library's audition). */

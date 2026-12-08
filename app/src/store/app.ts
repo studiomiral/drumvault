@@ -3,7 +3,7 @@ import { api } from '../api'
 import { SERUM_PRESET_ROOT } from '../lib/defaults'
 import type { AppSettings, DepsReport, EngineStatus, JobInfo, SerumPreset } from '../types/api'
 
-export type View = 'create' | 'process' | 'library' | 'grid' | 'hits' | 'stabs' | 'strings' | 'basses' | 'pads' | 'piano' | 'plucks' | 'ambience' | 'vocalloops' | 'musicloops' | 'splice' | 'upload' | 'settings'
+export type View = 'create' | 'process' | 'library' | 'grid' | 'hits' | 'stabs' | 'strings' | 'basses' | 'pads' | 'plucks' | 'ambience' | 'vocalloops' | 'musicloops' | 'splice' | 'upload' | 'settings'
 
 /** The sidebar's pages: Create, Drums (its tabs: Drumvault, Library; Grid opens from a zip), Sounds, Upload, Settings. */
 export type Page = 'create' | 'drums' | 'sounds' | 'upload' | 'settings'
@@ -13,7 +13,7 @@ export const PAGE_TABS: Record<Page, { view: View; label: string }[]> = {
   drums: [{ view: 'process', label: 'Drumvault' }, { view: 'library', label: 'Library' }],
   sounds: [
     { view: 'stabs', label: 'Chord Stabs' }, { view: 'hits', label: 'Drop Hits' }, { view: 'strings', label: 'Strings' },
-    { view: 'basses', label: 'Bass' }, { view: 'pads', label: 'Pads' }, { view: 'piano', label: 'Piano' },
+    { view: 'basses', label: 'Bass' }, { view: 'pads', label: 'Pads' },
     // Plucks: organic's only (PageTabs leaves it out for the other genres).
     { view: 'plucks', label: 'Plucks' },
     { view: 'ambience', label: 'Ambience' }, { view: 'vocalloops', label: 'Vocal Loops' },
@@ -39,7 +39,8 @@ export function pageOf(v: View): Page {
 const TABS_KEY = 'drumvault.pageTabs'
 
 /** Views from before Create and before the MIDI tab was split into Bass and Pads (the old menu's commands, a remembered tab). */
-const viewOf = (v: string): View => (v === 'generate' || v === 'arrange' ? 'create' : v === 'midi' ? 'basses' : v) as View
+// (The Piano tab was removed: its place is Bass.)
+const viewOf = (v: string): View => (v === 'generate' || v === 'arrange' ? 'create' : v === 'midi' || v === 'piano' ? 'basses' : v) as View
 
 function savedTabs(): Partial<Record<Page, View>> {
   try {
@@ -113,6 +114,12 @@ export const useApp = create<AppState>((set, get) => ({
     })
     const [settings, engine, jobs] = await Promise.all([api.getSettings(), api.engineStatus(), api.listJobs()])
     set({ settings, engine, jobs, ready: true })
+    // The Piano tab's Serum folders (the piano was removed): forgotten.
+    const folders = settings.genreFolders as Record<string, Record<string, string[]> | undefined> | undefined
+    if (folders && Object.values(folders).some((f) => f && 'piano' in f)) {
+      const clean = Object.fromEntries(Object.entries(folders).map(([g, f]) => [g, Object.fromEntries(Object.entries(f ?? {}).filter(([pool]) => pool !== 'piano'))]))
+      void get().saveSettings({ genreFolders: clean as AppSettings['genreFolders'] })
+    }
     void get().refreshDeps()
   },
 

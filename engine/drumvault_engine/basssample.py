@@ -4,9 +4,7 @@ page sample the way a sampler plays it, instead of through a Serum patch.
 Every note of the line is the sample played faster or slower to its pitch: the sample is taken to
 sound its own note (its key's root, from its name or its sound) on the note of that name nearest
 the middle of the line, so most notes move it little. One voice: a note stops the one before it.
-A piano part (a Piano tab one-shot, SCOPE.md §6.7c) plays the same way with as many voices as it
-has notes (`poly`): chords sound together and no note cuts another. A note plays as long as it is
-held, then fades out; the loop wraps (a note ringing past the end
+A note plays as long as it is held, then fades out; the loop wraps (a note ringing past the end
 comes round to the start), so it repeats seamlessly. The app treats the result like a Serum
 render: the same file naming, loudness, sidechain, edits and MIDI export.
 """
@@ -23,7 +21,6 @@ from .config import Settings
 from .midi import Note
 
 FOLDER = "Bass Samples"
-PIANO_FOLDER = "Piano Samples"
 
 
 def is_sample(preset: str) -> bool:
@@ -31,13 +28,8 @@ def is_sample(preset: str) -> bool:
     return preset.startswith(f"{FOLDER}/")
 
 
-def is_piano_sample(preset: str) -> bool:
-    """Whether a piano "preset" is a Piano tab one-shot (library-relative) and not a Serum preset file."""
-    return preset.startswith(f"{PIANO_FOLDER}/")
-
-
-def sample_pitch_class(mono: np.ndarray, sr: int, settings: Settings, piano: bool = False) -> int | None:
-    """The note a bass one-shot (or, `piano`, a Piano tab one-shot) plays (pitch class 0–11), from
+def sample_pitch_class(mono: np.ndarray, sr: int, settings: Settings) -> int | None:
+    """The note a bass one-shot plays (pitch class 0–11), from
     its sound: the median of its fundamental over where it is voiced. None when no pitch is found."""
     import librosa
 
@@ -45,8 +37,7 @@ def sample_pitch_class(mono: np.ndarray, sr: int, settings: Settings, piano: boo
     y = np.asarray(mono, dtype=np.float32)[: int(th.bass_sample_pitch_window_s * sr)]
     if len(y) < 2048 or not np.any(y):
         return None
-    lo, hi = (th.piano_sample_min_hz, th.piano_sample_max_hz) if piano else (th.bass_sample_min_hz, th.bass_sample_max_hz)
-    f0, voiced, _ = librosa.pyin(y, fmin=lo, fmax=min(hi, sr / 2 - 1), sr=sr, frame_length=4096)
+    f0, voiced, _ = librosa.pyin(y, fmin=th.bass_sample_min_hz, fmax=min(th.bass_sample_max_hz, sr / 2 - 1), sr=sr, frame_length=4096)
     f = f0[voiced & np.isfinite(f0)] if voiced is not None else np.array([])
     if not f.size:
         return None
@@ -72,12 +63,9 @@ def _pitched(x: np.ndarray, semitones: float) -> np.ndarray:
     return np.stack([np.interp(at, idx, x[:, c]) for c in range(x.shape[1])], axis=1).astype(np.float32)
 
 
-def render(settings: Settings, sample_rel: str, notes: list[Note], root_pc: int, bpm: float, bars: int,
-           poly: bool = False) -> np.ndarray:
+def render(settings: Settings, sample_rel: str, notes: list[Note], root_pc: int, bpm: float, bars: int) -> np.ndarray:
     """The line `notes` (already in the track key) played by the sample, as a seamless loop of
-    `bars` bars at `bpm`: (frames, 2) float32 at the library rate. `poly` (a piano part): every
-    note its own voice, ringing as long as it is held plus piano_sample_release_ms, never cut by
-    the next one."""
+    `bars` bars at `bpm`: (frames, 2) float32 at the library rate."""
     th = settings.thresholds
     f = Path(settings.library_path) / sample_rel
     if ".." in Path(sample_rel).parts or not f.exists():
@@ -92,7 +80,7 @@ def render(settings: Settings, sample_rel: str, notes: list[Note], root_pc: int,
         return out
     ref = reference_note(notes, root_pc)
     beat = 60.0 / bpm * sr
-    release = max(2, int(round((th.piano_sample_release_ms if poly else th.bass_sample_release_ms) * sr / 1000)))
+    release = max(2, int(round(th.bass_sample_release_ms * sr / 1000)))
     cut = max(2, int(round(th.bass_sample_cut_ms * sr / 1000)))
     line = sorted(notes, key=lambda q: q.start)
     starts = [int(round(q.start * beat)) % n for q in line]
@@ -104,7 +92,7 @@ def render(settings: Settings, sample_rel: str, notes: list[Note], root_pc: int,
         # One voice: the note ends where it is let go (plus its release), or where the next one starts.
         held = int(round(q.length * beat)) + release
         nxt = (starts[(i + 1) % len(line)] - starts[i]) % n or n
-        cut_by_next = len(line) > 1 and not poly
+        cut_by_next = len(line) > 1
         length = max(1, min(v.shape[0], held, nxt + cut if cut_by_next else held))
         fade = min(length, cut if cut_by_next and length == nxt + cut else release)
         y = v[:length].copy()

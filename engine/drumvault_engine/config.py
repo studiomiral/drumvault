@@ -122,9 +122,8 @@ class Thresholds:
     midi_early_beats: float = 0.25
     # A last note held this far past a bar line (a few ticks) still ends the loop on that bar.
     midi_overhang_beats: float = 0.125
-    # The track's groove moves a note starting this close to a 16th (in 16ths): a piano chord spread
-    # over a few milliseconds (piano.ts, STRUM_BEATS) moves with it, note for note.
-    midi_groove_tolerance: float = 0.2
+    # The track's groove moves a note starting this close to a 16th (in 16ths); others stay.
+    midi_groove_tolerance: float = 0.05
     # Below this median pitch (G3) a part counts as bass when its name doesn't say.
     midi_bass_max_median_pitch: int = 55
     # Rendered basslines are loudness-matched so patches compare fairly.
@@ -143,13 +142,6 @@ class Thresholds:
     bass_sample_pitch_window_s: float = 1.0
     bass_sample_min_hz: float = 27.0
     bass_sample_max_hz: float = 260.0
-    # A Piano tab one-shot (one note per file, like a bass sample): its note is read between these
-    # frequencies (A0 to about C8), and it keeps up to piano_sample_max_len_s of its ring.
-    piano_sample_min_hz: float = 27.5
-    piano_sample_max_hz: float = 4200.0
-    piano_sample_max_len_s: float = 12.0
-    # A piano part played by a one-shot (basssample.render, poly): each note rings this long after it is let go.
-    piano_sample_release_ms: float = 150.0
     # Drop hits (SCOPE.md §6.8): one stab or brass hit per file, from its attack to where its
     # tail falls below peak + hit_tail_db, at most hit_max_len_s, peak-normalised.
     hit_max_len_s: float = 6.0
